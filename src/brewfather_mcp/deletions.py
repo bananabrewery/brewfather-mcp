@@ -99,8 +99,11 @@ class DeletionSession:
 
         # Consume before the first await so parallel requests and retries cannot reuse it.
         self._pending = None
+        number = self._preview_number
         pending.check_expiry()
         current = await self._snapshot(url, resource_id)
+        if number != self._preview_number:
+            raise ValueError("Deletion superseded by a new preview during the recheck.")
         if current != pending.snapshot:
             raise ValueError("Resource changed since preview. Deletion cancelled. Preview again.")
         pending.check_expiry()

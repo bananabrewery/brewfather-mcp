@@ -547,3 +547,82 @@ async def test_old_sg_drop_outside_the_window_is_ignored(session, respx_mock):
     (stream,) = report["streams"]
     assert stream["stability"]["stable"] and stream["stability"]["samples"] == 5
     assert stream["gravity"]["samples"] == 6 and stream["gravity"]["change"] == -0.048
+
+
+@pytest.mark.parametrize(
+    "fields,expected,source",
+    [
+        (
+            {"estimatedFg": 1.014, "fg": 1.011, "recipe": {"fg": 1.01}},
+            1.014,
+            "estimatedFg",
+        ),
+        ({"estimatedFg": 0, "fg": 1.011}, 1.011, "fg"),
+        ({"estimatedFg": None, "recipe": {"fg": 1.01}}, 1.01, "recipe.fg"),
+        ({"measuredFg": 1.02, "estimatedFg": 0}, None, None),
+    ],
+)
+async def test_batch_fg_reference_precedence(
+    session, respx_mock, fields, expected, source
+):
+    batch(respx_mock, [reading(1, 1.012)], **fields)
+    report = await call(session, "analyze_fermentation", batch_id="b", end_time=HOUR)
+    assert report["target_fg"] == expected and report["target_fg_source"] == source
+    delta = report["streams"][0]["sg_above_target"]
+    if expected is None:
+        assert delta is None
+    else:
+        assert delta == pytest.approx(1.012 - expected)
+    request = next(
+        c.request for c in respx_mock.calls if c.request.url.path.endswith("/batches/b")
+    )
+    assert "estimatedFg" in request.url.params["include"].split(",")
+
+
+async def test_repeated_conflicting_samples_never_revive_a_timestamp(
+    session, respx_mock
+):
+    batch(
+        respx_mock,
+        [
+            reading(1, 1.045),
+            reading(1, 1.043),
+            reading(1, 1.045),
+            reading(2, 0),
+            reading(2, 1.02),
+            reading(3, 1.01),
+        ],
+    )
+    report = await call(
+        session, "analyze_fermentation", batch_id="b", end_time=3 * HOUR
+    )
+    (stream,) = report["streams"]
+    assert (
+        stream["gravity"]["samples"] == 1 and stream["gravity"]["first_ms"] == 3 * HOUR
+    )
+    assert stream["alerts"] == [
+        {"reason": "conflicting_or_invalid_sg", "count": 2, "latest_ms": 2 * HOUR}
+    ]
+
+
+async def test_legacy_time_is_days_is_not_compared_as_minutes(session, respx_mock):
+    item = {"name": "Orange", "amount": 1, "unit": "g", "time": 1, "use": "Boil"}
+    recipe(
+        respx_mock, "a", batchSize=20, boilTime=60, miscs=[dict(item, timeIsDays=True)]
+    )
+    recipe(respx_mock, "b", batchSize=20, boilTime=60, miscs=[item])
+    result = await call(session, "analyze_recipe", recipe_id="a")
+    assert result["additions"][0]["time_unit"] == "days"
+    assert result["issues"][0]["reason"] == "longer_than_boil"
+    diff = await call(session, "compare_recipes", recipe_id="a", other_recipe_id="b")
+    assert len(diff["changes"]) == 2
+
+
+async def test_equivalent_dry_hop_units_do_not_create_recipe_changes(
+    session, respx_mock
+):
+    hop = {"name": "A", "amount": 2, "use": "Dry Hop", "time": 1}
+    recipe(respx_mock, "a", hops=[hop])
+    recipe(respx_mock, "b", hops=[dict(hop, timeUnit="day")])
+    result = await call(session, "compare_recipes", recipe_id="a", other_recipe_id="b")
+    assert not result["changes"]

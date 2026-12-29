@@ -1,6 +1,6 @@
 # Phase 9 review
 
-Reviewed on 2026-12-29 against commit `feaa894` and the [Brewfather v2 API](https://docs.brewfather.app/api), including the [response types](https://docs.brewfather.app/api/types) and [enumerations](https://docs.brewfather.app/api/enums). The review used synthetic data. No production API calls, live edits or deployments were needed.
+This historical review predates the [current tools and roadmap](phase-10.md). It was conducted on 2026-12-29 against commit `feaa894` and the [Brewfather v2 API](https://docs.brewfather.app/api), including the [response types](https://docs.brewfather.app/api/types) and [enumerations](https://docs.brewfather.app/api/enums). The review used synthetic data. No production API calls, live edits or deployments were needed.
 
 ## API coverage
 
@@ -34,7 +34,7 @@ The inventory summary starts one task per category and still requests each categ
 
 ## Verification and limits
 
-The baseline had 170 passing tests, six skipped and 89% statement coverage. The final clean checkout passed 208 tests with no skips and 96.48% combined statement and branch coverage. The phase 9 CI threshold was 95% combined coverage. See [verification commands](../README.md#verification). The workflow was checked locally with actionlint. GitHub-hosted execution and Dependabot updates await a push.
+The baseline had 170 passing tests, six skipped and 89% statement coverage. The final clean checkout passed 208 tests with no skips and 96.48% combined statement and branch coverage. The phase 9 CI threshold was 95% combined coverage. See [verification commands](../README.md#verification). The workflow was checked locally with actionlint. The review did not verify GitHub-hosted execution or Dependabot updates.
 
 - **Access control.** The SSE service has no client authentication. Use only a trusted local machine, keep the Compose loopback binding and prefer a dedicated key with the minimum scopes. Require manual approval for deletion in the client. A confirmation token proves session continuity. Human consent depends on the client.
 - **Concurrent edits.** Recipe appends serialize within one process. A separate process or the Brewfather app can change data between a read and a write. The same gap exists between deletion recheck and DELETE. Avoid simultaneous edits and verify uncertain outcomes before repeating writes.

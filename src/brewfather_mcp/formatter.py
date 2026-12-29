@@ -1,7 +1,7 @@
 """Shared recipe formatting utilities."""
 
 from brewfather_mcp.types import RecipeDetail
-from brewfather_mcp.units import FERMENTABLE_UNIT, HOP_UNIT
+from brewfather_mcp.units import FERMENTABLE_UNIT, HOP_UNIT, addition_time_unit
 
 
 def display(value, fallback="N/A") -> str:
@@ -21,9 +21,7 @@ def quantity(value, unit: str | None) -> str:
 def duration(time, unit, use=None, is_days=False) -> str:
     if time is None:
         return "N/A"
-    if not unit:
-        unit = "days" if is_days or use == "Dry Hop" else "min"
-    return f"{time:g} {unit}"
+    return f"{time:g} {addition_time_unit(unit, use, is_days)}"
 
 
 def format_recipe_details(recipe: RecipeDetail, section_title: str = "RECIPE DETAILS") -> str:

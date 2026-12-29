@@ -73,3 +73,10 @@ def base_unit(unit: str | None) -> str:
     if unit in _SAME_ONLY:
         return unit
     raise UnitError(f"Unknown ingredient unit: {unit!r}")
+
+
+def addition_time_unit(
+    unit: str | None, use: str | None, is_days: bool | None = False
+) -> str:
+    """Explicit units take precedence over the legacy day flag and use defaults."""
+    return unit or ("days" if is_days or use == "Dry Hop" else "min")

@@ -3,6 +3,8 @@
 import asyncio
 import json
 import os
+import tracemalloc
+from datetime import date
 from statistics import median
 from time import perf_counter
 
@@ -10,13 +12,19 @@ import httpx
 import respx
 
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
-from brewfather_mcp.ingredients import IngredientIndex
+from brewfather_mcp.fermentation import analyze
+from brewfather_mcp.ingredients import IngredientIndex, RecipeNeeds, StockItem
 from brewfather_mcp.inventory import (
     get_fermentables_summary,
     get_hops_summary,
     get_miscs_summary,
     get_yeast_summary,
 )
+from brewfather_mcp.planning import evaluate
+from brewfather_mcp.stock import InventorySnapshot
+from brewfather_mcp.types.analysis import BatchReference
+from brewfather_mcp.types.brewtracker import BatchReading
+from brewfather_mcp.types.inventory import InventoryCategory
 
 REPETITIONS = 7
 DELAY = 0.02
@@ -80,6 +88,66 @@ def matching() -> dict:
     return {"matches": len(rows), "median_ms": round(median(elapsed), 2)}
 
 
+def measure(operation) -> dict:
+    """Track allocations on a separate run so tracing does not distort the median."""
+    elapsed = []
+    for _ in range(5):
+        start = perf_counter()
+        operation()
+        elapsed.append((perf_counter() - start) * 1000)
+    tracemalloc.start()
+    try:
+        operation()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return {
+        "median_ms": round(median(elapsed), 2),
+        "peak_mib": round(peak / 1024**2, 2),
+    }
+
+
+def sensors() -> dict:
+    rows = [
+        BatchReading(
+            time=i * 60_000, type="tilt", id="meter", sg=1.012, temp=20, ph=4.2
+        )
+        for i in range(20_000)
+    ]
+    batch = BatchReference(_id="b", measuredOg=1.05)
+
+    def run():
+        (stream,) = analyze(batch, rows, rows[-1].time, 48, 12, 0.001).streams
+        assert stream.stability.stable and stream.gravity.samples == len(rows)
+        assert stream.apparent_attenuation_pct == 76
+
+    return {"readings": len(rows), **measure(run)}
+
+
+def ambiguous_search() -> dict:
+    stock = InventorySnapshot(
+        {
+            InventoryCategory.HOPS: [
+                StockItem(_id=str(i), name="Citra", inventory=12) for i in range(100)
+            ]
+        }
+    )
+    recipe = RecipeNeeds(_id="r", name="r", hops=[{"name": "Citra", "amount": 30}] * 2)
+
+    def run():
+        for _ in range(100):
+            check = evaluate(
+                stock, [recipe], {"r": 1}, date.today(), include_candidates=False
+            )
+            assert check.brewable is None and len(check.review) == 2
+            assert all(
+                issue.reason == "ambiguous" and not issue.candidates
+                for issue in check.review
+            )
+
+    return {"checks": 100, "lots": 100, **measure(run)}
+
+
 async def main():
     os.environ.update(
         BREWFATHER_API_USER_ID="test",
@@ -94,6 +162,8 @@ async def main():
                 "uncached": await inventory(0),
                 "cached": await inventory(30),
                 "index": matching(),
+                "sensors": sensors(),
+                "ambiguous_search": ambiguous_search(),
             },
             indent=2,
         )

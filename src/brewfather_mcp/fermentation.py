@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .types.analysis import BatchReference
+from .types.batch import BatchDetail
 from .types.brewtracker import BatchReading
 
 HOUR = 3_600_000
@@ -71,6 +72,7 @@ class FermentationReport(BaseModel):
     as_of_ms: int
     measured_og: float | None
     target_fg: float | None
+    target_fg_source: Literal["estimatedFg", "fg", "recipe.fg"] | None
     window_hours: int
     max_gap_hours: int
     sg_tolerance: float
@@ -101,7 +103,7 @@ def _trend(series: Series) -> Trend | None:
 
 
 def _stability(
-    series: Series, invalid: set[int], report: FermentationReport
+    series: Series, invalid: list[int], report: FermentationReport
 ) -> Stability:
     if not series:
         return Stability(stable=None, reason="no_sg")
@@ -142,37 +144,55 @@ def _stability(
     )
 
 
+def source_key(row: BatchReading) -> tuple[str, str, str | None]:
+    for field in ("device_id", "id", "name"):
+        if value := getattr(row, field):
+            return row.type, field, value
+    return row.type, "anonymous", None
+
+
+def unidentified(key: tuple) -> bool:
+    return key[1] == "anonymous" and key[0].casefold() != "manual"
+
+
+def clean_series(rows: list[BatchReading], field: str) -> tuple[Series, list[int]]:
+    """Collapse a sorted metric in one pass. A conflict rejects that whole timestamp."""
+    samples: Series = []
+    rejected: list[int] = []
+    for row in rows:
+        t, value = row.time, getattr(row, field)
+        if value is None or (rejected and rejected[-1] == t):
+            continue
+        if samples and samples[-1][0] == t:
+            if samples[-1][1] != value:
+                samples.pop()
+                rejected.append(t)
+        elif (
+            not math.isfinite(value)
+            or (field == "sg" and not 0.1 <= value <= 1.9)
+            or (field == "ph" and not 0 <= value <= 14)
+        ):
+            rejected.append(t)
+        else:
+            samples.append((t, value))
+    return samples, rejected
+
+
 def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) -> Stream:
     alerts = defaultdict(list)
-    bad_sg = set()
 
     def series(field: str) -> Series:
-        grouped = defaultdict(set)
-        for row in rows:
-            value = getattr(row, field)
-            if value is not None:
-                grouped[row.time].add(value)
-        result = []
-        for t, values in sorted(grouped.items()):
-            value = next(iter(values))
-            if (
-                len(values) > 1
-                or not math.isfinite(value)
-                or (field == "sg" and not 0.1 <= value <= 1.9)
-                or (field == "ph" and not 0 <= value <= 14)
-            ):
-                alerts[f"conflicting_or_invalid_{field}"].append(t)
-                if field == "sg":
-                    bad_sg.add(t)
-                continue
-            result.append((t, value))
-        return result
+        values, rejected = clean_series(rows, field)
+        if rejected:
+            alerts[f"conflicting_or_invalid_{field}"] = rejected
+        return values
 
     sg = series("sg")
     temp = series("temp")
+    bad_sg = alerts.get("conflicting_or_invalid_sg", [])
     gravity = _trend(sg)
     stability = _stability(sg, bad_sg, report)
-    if key[1] == "anonymous" and key[0].casefold() != "manual" and sg:
+    if unidentified(key) and sg:
         alerts["unidentified_sensor"].append(sg[-1][0])
         stability.stable = None
         stability.reason = "unidentified_sensor"
@@ -214,6 +234,25 @@ def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) ->
     )
 
 
+def gravity_target(
+    batch: BatchReference | BatchDetail, field: Literal["og", "fg"]
+) -> tuple[str | None, float | None]:
+    """Resolve the same target in the detail view and in live sensor analysis."""
+    targets = (
+        (f"estimated{field.title()}", getattr(batch, f"estimated_{field}", None)),
+        (field, getattr(batch, field, None)),
+        (f"recipe.{field}", getattr(batch.recipe, field, None)),
+    )
+    return next(
+        (
+            (key, value)
+            for key, value in targets
+            if value is not None and 0.1 <= value <= 1.9
+        ),
+        (None, None),
+    )
+
+
 def analyze(
     batch: BatchReference,
     rows: list[BatchReading],
@@ -222,12 +261,13 @@ def analyze(
     max_gap_hours: int,
     sg_tolerance: float,
 ) -> FermentationReport:
-    target = batch.fg if batch.fg is not None else getattr(batch.recipe, "fg", None)
+    source, target = gravity_target(batch, "fg")
     report = FermentationReport(
         batch_id=batch.id,
         as_of_ms=as_of_ms,
         measured_og=batch.measured_og,
         target_fg=target,
+        target_fg_source=source,
         window_hours=window_hours,
         max_gap_hours=max_gap_hours,
         sg_tolerance=sg_tolerance,
@@ -235,10 +275,9 @@ def analyze(
     )
     groups = defaultdict(list)
     for row in rows:
-        field = next(
-            (k for k in ("device_id", "id", "name") if getattr(row, k)), "anonymous"
-        )
-        source = getattr(row, field, None) if field != "anonymous" else None
-        groups[row.type, field, source].append(row)
-    report.streams = [_stream(key, group, report) for key, group in groups.items()]
+        groups[source_key(row)].append(row)
+    report.streams = [
+        _stream(key, sorted(group, key=lambda row: row.time), report)
+        for key, group in groups.items()
+    ]
     return report

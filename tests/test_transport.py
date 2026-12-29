@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 from email.utils import formatdate
+from pathlib import Path
 
 import httpx
 import pytest
@@ -29,6 +30,9 @@ asyncio.run(check())
     )
     names = set(result.stdout.splitlines())
     assert len(names) == count
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    assert any(line.startswith(f"| `{mode}`") and f"| {count} |" in line for line in readme.splitlines())
+    assert all(f"`{name}`" in readme or f"`{name}(" in readme for name in names)
     assert server.ANALYSIS_TOOLS <= names
     assert {"inventory_summary", "check_recipe_inventory", "find_brewable_recipes",
             "generate_shopping_list", "inventory_expiration_report", "inventory_valuation"} <= names

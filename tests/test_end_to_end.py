@@ -465,3 +465,89 @@ async def test_summary_only_compares_present_endpoints(
     respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
     summary = await server.get_batch_readings_summary("b")
     assert expected in summary and absent not in summary
+
+
+@pytest.mark.asyncio
+async def test_batch_estimates_and_measurements_are_distinct(client, respx_mock):
+    base = {
+        "_id": "b",
+        "recipe": {"_id": "r", "name": "IPA", "fg": 1.010, "og": 1.055},
+        "estimatedOg": 1.050,
+        "estimatedFg": 1.014,
+    }
+    respx_mock.get(f"{BASE_URL}/batches/b").mock(
+        side_effect=[
+            httpx.Response(200, json=base),
+            httpx.Response(
+                200, json={**base, "measuredOg": 1.052, "measuredFg": 1.012}
+            ),
+        ]
+    )
+    client.transport.cache.ttl = 0
+    before = await server.read_batch_detail("b")
+    assert (
+        "Original Gravity (OG): 1.05" in before
+        and "Final Gravity (FG): 1.014" in before
+    )
+    assert "Measured OG:" not in before
+    after = await server.read_batch_detail("b")
+    assert (
+        "Measured OG: 1.052 (+0.002)" in after
+        and "Measured FG: 1.012 (-0.002)" in after
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data,expected",
+    [
+        ([(0, 1.01), (0, 1.01), (1, 1.03)], None),
+        ([(0, 1.01), (0, 1.04), (1, 1.02), (2, 1.03)], None),
+        ([(0, 1.01), (1, 1.011), (2, 1.012)], "Stable (+0.0020)"),
+        ([(0, 1.01), (1, 1.011), (2, 1.013)], "Rising (+0.0030)"),
+    ],
+)
+async def test_summary_requires_distinct_times_and_honors_tolerance(
+    client, respx_mock, data, expected
+):
+    rows = [{"type": "manual", "time": t * 1000, "sg": sg} for t, sg in data]
+    respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    summary = await server.get_batch_readings_summary("b")
+    if expected is None:
+        assert "TREND ANALYSIS" not in summary
+    else:
+        assert expected in summary
+
+
+@pytest.mark.asyncio
+async def test_same_text_in_different_identifier_fields_is_not_one_sensor(
+    client, respx_mock
+):
+    rows = [
+        {"type": "tilt", "time": i, "sg": 1.03, "deviceId" if i else "name": "A"}
+        for i in range(3)
+    ]
+    respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    summary = await server.get_batch_readings_summary("b")
+    assert "Multiple sources" in summary and "TREND ANALYSIS" not in summary
+
+
+@pytest.mark.asyncio
+async def test_read_filter_typo_never_runs_unfiltered(client, respx_mock):
+    with pytest.raises(ToolError, match="Unknown argument"):
+        await server.mcp.call_tool("list_hops", {"inventory_zer0": True})
+    assert not respx_mock.calls
+
+
+@pytest.mark.asyncio
+async def test_anonymous_sensor_summary_shows_readings_without_trends(
+    client, respx_mock
+):
+    rows = [{"type": "tilt", "time": i, "sg": 1.02} for i in range(3)]
+    respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    summary = await server.get_batch_readings_summary("b")
+    assert (
+        "SG 1.0200" in summary
+        and "Unidentified sensor" in summary
+        and "TREND ANALYSIS" not in summary
+    )

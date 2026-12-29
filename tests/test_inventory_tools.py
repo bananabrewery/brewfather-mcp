@@ -583,9 +583,41 @@ async def test_cached_single_page_cannot_truncate_a_report(session, client, resp
 
 async def test_planning_accepts_maximum_batch_count(session, respx_mock):
     detail = recipe(respx_mock, "r", hops=[{"name": "Citra", "amount": 10}])
-    stock = inventory(respx_mock, "hops", {"_id": "h", "name": "Citra", "inventory": 900})
+    stock = inventory(
+        respx_mock, "hops", {"_id": "h", "name": "Citra", "inventory": 900}
+    )
     check = await call(session, "check_recipe_inventory", recipe_id="r", batches=100)
     shopping = await call(session, "generate_shopping_list", recipe_ids=["r"] * 100)
     assert shopping["items"] == check["requirements"]
     assert shopping["items"][0]["to_buy"] == "100"
     assert detail.call_count == stock.call_count == 1
+
+
+async def test_search_defers_candidate_details_until_stock_check(
+    session, respx_mock, monkeypatch
+):
+    from brewfather_mcp import planning
+
+    rows = [
+        {"_id": str(i), "name": "Ale", "hops": [{"name": "Citra", "amount": 30}]}
+        for i in range(25)
+    ]
+    respx_mock.get(f"{BASE_URL}/recipes").respond(200, json=rows)
+    recipe(respx_mock, "0", hops=rows[0]["hops"])
+    inventory(
+        respx_mock,
+        "hops",
+        *[{"_id": str(i), "name": "Citra", "inventory": 20} for i in range(10)],
+    )
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            planning,
+            "_candidates",
+            lambda *_: pytest.fail("Unexpected lot expansion during search"),
+        )
+        result = await call(session, "find_brewable_recipes")
+        assert len(result["needs_review"]) == 25
+        assert all(r["review_reasons"] == ["ambiguous"] for r in result["needs_review"])
+    full = await call(session, "check_recipe_inventory", recipe_id="0")
+    assert len(full["review"][0]["candidates"]) == 10
+    assert len(respx_mock.calls) == 3

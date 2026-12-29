@@ -115,6 +115,8 @@ def evaluate(
     recipes: list[RecipeNeeds],
     counts: dict[str, int],
     today: date,
+    *,
+    include_candidates: bool = True,
 ) -> InventoryCheck:
     """Sum demand by stock identity first. Deduct each balance exactly once."""
     lines: dict[tuple, Requirement] = {}
@@ -144,7 +146,9 @@ def evaluate(
                         attributes=identifying_fields(kind, item),
                         amount=amount,
                         unit=source,
-                        candidates=_candidates(stock, kind, match.candidate_ids),
+                        candidates=_candidates(stock, kind, match.candidate_ids)
+                        if include_candidates
+                        else [],
                     )
                 )
 
@@ -259,7 +263,10 @@ async def search(
         needs_review=[],
     )
     for recipe in recipes:
-        check = evaluate(stock, [recipe], {recipe.id: 1}, today)
+        # Summaries only return reason codes. Defer lot details until a full check.
+        check = evaluate(
+            stock, [recipe], {recipe.id: 1}, today, include_candidates=False
+        )
         group = (
             result.brewable
             if check.brewable

@@ -192,3 +192,33 @@ async def test_slow_preview_cannot_replace_newer_token(client, monkeypatch, resp
     result = await session.run(Resource.BATCH, "new", True, preview["confirmation_token"])
     assert result["status"] == "deleted"
     assert len(respx_mock.calls) == 1
+
+
+async def test_new_preview_cancels_confirmation_during_recheck(client, respx_mock):
+    session = DeletionSession(client)
+    started, release = asyncio.Event(), asyncio.Event()
+    url = f"{BASE_URL}/recipes/old"
+    original = {"_id": "old"}
+
+    async def delayed_recheck(request):
+        started.set()
+        await release.wait()
+        return httpx.Response(200, json=original)
+
+    respx_mock.get(url).mock(side_effect=[httpx.Response(200, json=original), delayed_recheck])
+    respx_mock.get(f"{BASE_URL}/recipes/new").respond(200, json={"_id": "new"})
+    respx_mock.delete(url).respond(200, text="Deleted")
+    old = await session.run(Resource.RECIPE, "old")
+    async with asyncio.timeout(5):
+        confirmation = asyncio.create_task(
+            session.run(Resource.RECIPE, "old", True, old["confirmation_token"])
+        )
+        await started.wait()
+        preview = await session.run(Resource.RECIPE, "new")
+        release.set()
+        with pytest.raises(ValueError, match="superseded"):
+            await confirmation
+    assert all(call.request.method == "GET" for call in respx_mock.calls)
+    respx_mock.delete(f"{BASE_URL}/recipes/new").respond(200, text="Deleted")
+    result = await session.run(Resource.RECIPE, "new", True, preview["confirmation_token"])
+    assert result["id"] == "new"

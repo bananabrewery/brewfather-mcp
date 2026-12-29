@@ -82,18 +82,18 @@ class BrewfatherMCP(FastMCP):
     async def call_tool(self, name, arguments):
         # FastMCP parses strings such as "null" before Pydantic validation and
         # silently drops unknown arguments. Check intent before conversion.
-        if name in STRUCTURED_TOOLS or name.startswith(("create_", "update_", "delete_")):
-            tool = self._tool_manager.get_tool(name)
-            if tool is None:
-                raise ToolError(f"Unknown tool: {name}")
-            fields = tool.parameters["properties"]
-            for key, value in arguments.items():
-                if key not in fields:
-                    raise ToolError(f"Unknown argument for {name}: {key}")
-                if key in {"confirm", "replace_ingredients"} and type(value) is not bool:
-                    raise ToolError(f"{key} must be a JSON boolean")
-                if isinstance(value, str) and value.strip() == "null" and fields[key].get("type") != "string":
-                    raise ToolError(f"Use JSON null instead of the string 'null' for {key}")
+        arguments = arguments or {}
+        tool = self._tool_manager.get_tool(name)
+        if tool is None:
+            raise ToolError(f"Unknown tool: {name}")
+        fields = tool.parameters["properties"]
+        for key, value in arguments.items():
+            if key not in fields:
+                raise ToolError(f"Unknown argument for {name}: {key}")
+            if key in {"confirm", "replace_ingredients"} and type(value) is not bool:
+                raise ToolError(f"{key} must be a JSON boolean")
+            if isinstance(value, str) and value.strip() == "null" and fields[key].get("type") != "string":
+                raise ToolError(f"Use JSON null instead of the string 'null' for {key}")
         try:
             with brewfather_client.transport.tool_call():
                 return await super().call_tool(name, arguments)
@@ -704,6 +704,8 @@ async def read_batch_detail(batch_id: str, include: Fields | None = None) -> str
         if include is not None:
             return json_result(await brewfather_client.get_selected_detail("batches", batch_id, include))
         item = await brewfather_client.get_batch_detail(batch_id)
+        _, target_og = fermentation.gravity_target(item, "og")
+        _, target_fg = fermentation.gravity_target(item, "fg")
         brew_date_str = (
             datetime.fromtimestamp(item.brew_date / 1000).strftime(
                 "%Y-%m-%d %H:%M:%S"
@@ -751,8 +753,8 @@ Bottling Date: {bottling_date_str}
 
 Gravity & Alcohol:
 -----------------
-Original Gravity (OG): {display(item.measured_og, item.og)}
-Final Gravity (FG): {display(item.measured_fg, item.fg)}
+Original Gravity (OG): {display(item.measured_og, target_og)}
+Final Gravity (FG): {display(item.measured_fg, target_fg)}
 ABV: {quantity(item.measured_abv if item.measured_abv is not None else item.abv, "%")}
 
 Carbonation:
@@ -811,7 +813,6 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_og is not None:
             # Compare to recipe OG
-            target_og = item.recipe.og
             if target_og is not None:
                 delta = item.measured_og - target_og
                 brew_measurements.append(f"Measured OG: {item.measured_og} ({delta:+.3f})")
@@ -839,7 +840,6 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         fermentation_measurements = []
         if item.measured_fg is not None:
             # Compare to recipe FG
-            target_fg = item.recipe.fg
             if target_fg is not None:
                 delta = item.measured_fg - target_fg
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg} ({delta:+.3f})")
@@ -1389,6 +1389,8 @@ async def _filtered_readings(
     end_time: int | str | None,
     device_id: str | None,
     reading_type: str | None,
+    *,
+    chronological: bool = True,
 ) -> list[BatchReading]:
     start = _timestamp_ms(start_time)
     end = _timestamp_ms(end_time)
@@ -1402,7 +1404,7 @@ async def _filtered_readings(
         and (device_id is None or device_id in (row.device_id, row.id))
         and (reading_type is None or row.type == reading_type)
     )
-    return sorted(matches, key=lambda row: row.time)
+    return sorted(matches, key=lambda row: row.time) if chronological else list(matches)
 
 
 READING_HELP = (
@@ -1484,26 +1486,26 @@ Showing latest {len(recent_readings)} readings:
                 
             formatted_response += line + "\n"
         
-        # Add trend analysis if we have enough data
-        sources = {(r.type, r.device_id or r.id or r.name) for r in recent_readings}
+        sources = {fermentation.source_key(r) for r in recent_readings}
         if len(sources) > 1:
             formatted_response += "\nMultiple sources. Filter by device_id and reading_type for trends.\n"
-        elif len(recent_readings) >= 3 and recent_readings[0].time < recent_readings[-1].time:
-            first, last = recent_readings[0], recent_readings[-1]
-            if ((first.temp is not None and last.temp is not None)
-                    or (first.sg is not None and last.sg is not None)):
-                formatted_response += "\nTREND ANALYSIS:\n"
-            
-            if first.temp is not None and last.temp is not None:
-                temp_change = last.temp - first.temp
-                temp_trend = "↗️ Rising" if temp_change > 0.5 else "↘️ Falling" if temp_change < -0.5 else "➡️ Stable"
-                formatted_response += f"Temperature: {temp_trend} ({temp_change:+.1f}°C)\n"
-                
-            if first.sg is not None and last.sg is not None:
-                sg_change = last.sg - first.sg
-                sg_trend = "↗️ Rising" if sg_change > 0.002 else "↘️ Falling" if sg_change < -0.002 else "➡️ Stable"
-                formatted_response += f"Specific Gravity: {sg_trend} ({sg_change:+.4f})\n"
-        
+        elif fermentation.unidentified(next(iter(sources))):
+            formatted_response += "\nUnidentified sensor. Cannot establish a single source for trends.\n"
+        elif len({r.time for r in recent_readings}) >= 3:
+            trends = []
+            for field, label, threshold, fmt, unit in (
+                ("temp", "Temperature", 0.5, "+.1f", "°C"),
+                ("sg", "Specific Gravity", 0.002, "+.4f", ""),
+            ):
+                samples, rejected = fermentation.clean_series(recent_readings, field)
+                if rejected or len(samples) < 2:
+                    continue
+                change = round(samples[-1][1] - samples[0][1], 8)
+                trend = "↗️ Rising" if change > threshold else "↘️ Falling" if change < -threshold else "➡️ Stable"
+                trends.append(f"{label}: {trend} ({change:{fmt}}{unit})\n")
+            if trends:
+                formatted_response += "\nTREND ANALYSIS:\n" + "".join(trends)
+
         return formatted_response
 
     except Exception:
@@ -1526,7 +1528,8 @@ async def analyze_fermentation(
     end = _timestamp_ms(end_time)
     if end is None:
         end = int(datetime.now().timestamp() * 1000)
-    rows = await _filtered_readings(batch_id, start_time, end, device_id, reading_type)
+    # Analysis sorts each independent stream once, after grouping by source.
+    rows = await _filtered_readings(batch_id, start_time, end, device_id, reading_type, chronological=False)
     batch = await brewfather_client.get_batch_reference(batch_id)
     return fermentation.analyze(batch, rows, end, window_hours, max_gap_hours, sg_tolerance)
 

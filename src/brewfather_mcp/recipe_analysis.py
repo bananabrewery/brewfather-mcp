@@ -14,7 +14,13 @@ from .ingredients import identifying_fields, normalize_name, unmatched_key
 from .stock import InventorySnapshot, best_before_date, unit_price
 from .types.analysis import Addition, AnalysisRecipe
 from .types.inventory import InventoryCategory
-from .units import UnitError, base_unit, convert_amount, ingredient_unit
+from .units import (
+    UnitError,
+    addition_time_unit,
+    base_unit,
+    convert_amount,
+    ingredient_unit,
+)
 
 METRICS = ("batch_size", "boil_time", "efficiency", "og", "fg", "abv", "ibu", "color")
 
@@ -45,7 +51,9 @@ def line(kind: InventoryCategory, index: int, item: Addition) -> Line:
         unit=ingredient_unit(kind, item.unit),
         use=item.use,
         time=item.time,
-        time_unit=item.time_unit,
+        time_unit=addition_time_unit(item.time_unit, item.use, item.time_is_days)
+        if item.time is not None
+        else None,
         temp_c=item.temp,
         alpha_percent=item.alpha,
     )
@@ -148,8 +156,8 @@ def _group(recipe: AnalysisRecipe):
             unmatched_key(kind, item),
             unit,
             row.use,
-            row.time,
-            row.time_unit,
+            row.time * 1440 if row.time_unit in ("day", "days") else row.time,
+            "min" if row.time_unit in ("day", "days") else row.time_unit,
             row.temp_c,
             row.alpha_percent,
         )

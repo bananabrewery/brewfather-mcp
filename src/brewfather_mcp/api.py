@@ -104,6 +104,7 @@ class BrewfatherClient:
 
     async def _detail[T](
         self, endpoint: str, item_id: str, parse: Callable[[bytes], T], include: Fields | None = None,
+        *, schema: str = "detail",
     ) -> T:
         url = detail_url(endpoint, item_id)
         if include is not None:
@@ -120,7 +121,10 @@ class BrewfatherClient:
 
         if _debug_enabled():
             return validate(await self._make_request(url))
-        return await self.transport.cache.read(url, lambda: self._make_request(url), validate)
+        # A caller requesting raw fields can use the same URL as a typed
+        # analysis. Do not let a loosely validated response poison that read.
+        key = f"{schema}:{url}"
+        return await self.transport.cache.read(key, lambda: self._make_request(url), validate)
 
     async def _create(self, endpoint: str, data: dict) -> str:
         response = await self.transport.request("POST", f"{BASE_URL}/{endpoint}", json=data)
@@ -144,7 +148,7 @@ class BrewfatherClient:
 
     async def get_selected_detail(self, endpoint: str, item_id: str, include: Fields) -> dict:
         """A projection may omit fields required by the full detail models."""
-        return await self._detail(endpoint, item_id, _record.validate_json, include)
+        return await self._detail(endpoint, item_id, _record.validate_json, include, schema="raw")
 
     async def get_list_records(self, endpoint: str, params: ListQueryParams) -> list[dict]:
         """Keep all returned fields, including nested data unknown to the summary models."""
@@ -156,7 +160,7 @@ class BrewfatherClient:
 
     async def get_batch_reference(self, batch_id: str) -> BatchReference:
         return await self._detail(
-            "batches", batch_id, BatchReference.model_validate_json, "measuredOg,fg,recipe.fg"
+            "batches", batch_id, BatchReference.model_validate_json, "measuredOg,estimatedFg,fg,recipe.fg"
         )
 
     async def get_recipe_needs(self, recipe_id: str) -> RecipeNeeds:

@@ -2,6 +2,8 @@
 
 Connect an MCP client to Brewfather to create and edit recipes, [plan brews and purchases](#planning-and-inventory-reports), manage inventory, inspect batches and sensor data, and update batch measurements.
 
+The [current status and roadmap](docs/phase-10.md) cover the implemented tools, verification, limitations and the two proposed phases. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
+
 ## Quick start
 
 Choose one mode. Run all shell commands from the repository root in a macOS or Linux terminal.
@@ -146,7 +148,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 50 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 50 tools and the `suggest_beer_styles` prompt. The prompt asks your client to use inventory data to suggest beer styles. The server rejects unknown top-level arguments on all tools, including misspelled filters. Nested Brewfather fields inside recipe and inventory writes remain extensible.
 
 ### Read tools
 
@@ -216,6 +218,8 @@ Use `analyze_fermentation` with `batches.read` in any mode. Get the batch ID fro
 
 The example shows the defaults. Use the optional [reading filters](#batch-readings) `device_id`, `reading_type`, `start_time` and `end_time`. For historical analysis, set `end_time` to the desired reference time, such as `2026-12-29T12:00:00Z`. The default is now. No matches produce an empty `streams` list.
 
+The signed `sg_above_target` is the latest valid SG minus the target FG. Check `target_fg_source` to see which field supplied the target. Missing measured OG leaves apparent attenuation unknown.
+
 Read `stability.stable` together with `stability.reason`. A value of `true` means the SG range stayed within tolerance over the window. A value of `false` means the range exceeded tolerance. A value of `null` means there is insufficient reliable evidence. Stable readings alone cannot confirm that fermentation is complete. See [window rules and anomaly thresholds](docs/phase-10.md#fermentation-analysis).
 
 ### Filtering and pagination
@@ -255,7 +259,8 @@ Example MCP arguments for `list_batches` to get the five most recent fermenting 
 
 - `start_time` and `end_time` are inclusive Unix milliseconds or ISO 8601 timestamps with a timezone.
 - `device_id` matches either `deviceId` or `id`. `reading_type` matches the source field `type`.
-- Trends require at least three readings from a single source over a nonzero time span. If the summary includes multiple devices, narrow the filters first.
+- Summary trends require at least three distinct timestamps from a single identifiable device or manual source. Each metric needs at least two valid samples and no conflicts in the displayed rows. If the summary includes multiple devices, narrow the filters first.
+- Summary trends only compare the first and last valid values. A change of up to 0.002 SG or 0.5 °C in either direction is labeled stable. Use [fermentation analysis](#fermentation-analysis) for time windows, gaps and variation across all samples.
 - For a single latest reading, use `get_batch_last_reading` to avoid downloading the history.
 
 Example arguments for `get_batch_readings` or `get_batch_readings_summary`.
@@ -366,7 +371,7 @@ Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BRE
 **Require manual approval in your MCP client for every confirmation call.** The server checks that the same session obtained a preview. It cannot verify who approved the second call. Delete tools remove an entire record. To mark an ingredient as out of stock, set `inventory_amount` to zero instead.
 
 1. Call the tool with the ID alone. For example, preview a recipe with `delete_recipe` and `{"recipe_id":"your-recipe-id"}`. The result includes `status: confirmation_required`, a preview and a single-use token. Nothing has been deleted.
-2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token, even if a slower, earlier preview finishes later. Disconnecting or waiting five minutes also invalidates it.
+2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token and cancels an older confirmation still waiting for its recheck. A DELETE already sent cannot be recalled. Disconnecting or waiting five minutes also invalidates it.
 3. Only after explicit user approval, call the same tool in the same MCP session with the same ID and the returned token.
 
 ```json
@@ -394,7 +399,7 @@ uv build --wheel
 uv audit --locked
 ```
 
-CI requires 100% statement and branch coverage under `src/`. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
+CI requires 100% statement and branch coverage under `src/`. Tests check the tool counts in each permission mode against this README. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
 
 The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
 
@@ -424,6 +429,9 @@ Each captured GET response gets its own file under `debug/`, including separate 
 | Missing credentials at startup | Check both values in the repository's `.env`. Restart the local process or recreate the container. |
 | Brewfather returns 401 or 403 | Verify the API User ID, key and permissions. Locally, exported shell variables take precedence over `.env`. |
 | Connection refused or 404 | Check the port, the `/sse` suffix and the SSE transport. For Docker, inspect `docker compose ps` and the logs. |
+| Tool missing after an update | Rebuild Compose with `docker compose up -d --build` or restart the local runner. Reconnect the client and check its permission mode. |
+| Request budget exhausted | Check the number of recipe IDs, categories, pages and retries. See [request settings](#optional-cache-and-request-settings) before raising the limit. |
+| Historical gravity appears stale | Supply the historical `end_time` with its timezone and check the sensor interval against `max_gap_hours`. |
 | Port already in use | Change the local `--port` or the host port in Compose, e.g. `127.0.0.1:8766:8765`. Run `docker compose up -d` after editing Compose and update your client URL. |
 | Installation builds `cryptography` from source | Some platforms, including Intel Macs, may need a Rust toolchain, a C compiler and OpenSSL development files. Docker Compose is also supported. |
 | An editable install cannot import `brewfather_mcp` | Python can skip hidden `.pth` files on macOS. Use the source commands above, or `uv run --locked --no-editable brewfather-mcp` from the repository root for stdio. |

@@ -391,3 +391,19 @@ async def test_summary_does_not_spend_quota_twice(client, respx_mock):
         result = await session.call_tool("inventory_summary", {"limit": 1})
         assert result.isError and "budget" in result.content[0].text
         assert route.call_count == 7
+
+
+async def test_raw_recipe_fields_are_cached_separately_from_typed_reads(client, respx_mock):
+    fields = "fermentables,hops,miscs,yeasts"
+    route = respx_mock.get(f"{BASE_URL}/recipes/r").mock(
+        side_effect=[
+            httpx.Response(200, json={"_id": "r", "name": "Ale", "hops": "invalid"}),
+            httpx.Response(200, json={"_id": "r", "name": "Ale", "hops": []}),
+        ]
+    )
+    raw = await client.get_selected_detail("recipes", "r", fields)
+    assert raw["hops"] == "invalid"
+    assert (await client.get_recipe_needs("r")).hops == []
+    assert (await client.get_recipe_needs("r")).hops == []
+    assert route.calls[0].request.url == route.calls[1].request.url
+    assert route.call_count == 2

@@ -18,6 +18,7 @@ class Addition(Ingredient):
     use: str | None = None
     time: Number | None = None
     time_unit: str | None = Field(default=None, alias="timeUnit")
+    time_is_days: bool | None = Field(default=None, alias="timeIsDays")
     temp: Number | None = None
     alpha: Number | None = None
     cost: object = Field(default=None, alias="costPerAmount")
@@ -53,4 +54,5 @@ class GravityReference(BaseModel):
 class BatchReference(GravityReference):
     id: str = Field(alias="_id")
     measured_og: float | None = Field(default=None, alias="measuredOg")
+    estimated_fg: float | None = Field(default=None, alias="estimatedFg")
     recipe: GravityReference | None = None
