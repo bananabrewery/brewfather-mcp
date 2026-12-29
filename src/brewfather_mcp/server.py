@@ -30,11 +30,25 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-mcp = FastMCP("BrewfatherMCP")
-
 _ = load_dotenv()
 
 brewfather_client = BrewfatherClient()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async with brewfather_client.transport.session():
+        yield {}
+
+
+mcp = FastMCP("BrewfatherMCP", lifespan=lifespan)
+
+
+def write_tool(**kwargs):
+    """Only register write operations when allowed by the local policy."""
+    if brewfather_client.transport.mode.allows("PATCH"):
+        return mcp.tool(**kwargs)
+    return lambda function: function
 
 
 @mcp.prompt(
@@ -665,7 +679,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         raise
 
 
-@mcp.tool(
+@write_tool(
     name="update_batch",
     description="Updates a batch's status or measured values.",
 )
@@ -815,9 +829,9 @@ Notes: {item.notes or 'N/A'}
 
 
 # Inventory Update Tools
-@mcp.tool(
+@write_tool(
     name="update_fermentable_inventory",
-    description="Sets the inventory amount for a specific fermentable.",
+    description="Set absolute fermentable stock in kg.",
 )
 async def update_fermentable_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_fermentable_inventory_tool called for item {item_id} with amount {inventory_amount}")
@@ -829,9 +843,9 @@ async def update_fermentable_inventory_tool(item_id: str, inventory_amount: floa
         raise
 
 
-@mcp.tool(
+@write_tool(
     name="update_hop_inventory",
-    description="Sets the inventory amount for a specific hop.",
+    description="Set absolute hop stock in grams.",
 )
 async def update_hop_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_hop_inventory_tool called for item {item_id} with amount {inventory_amount}")
@@ -843,29 +857,29 @@ async def update_hop_inventory_tool(item_id: str, inventory_amount: float) -> st
         raise
 
 
-@mcp.tool(
+@write_tool(
     name="update_misc_inventory",
-    description="Sets the inventory amount for a specific miscellaneous item.",
+    description="Set absolute stock in the item's configured unit. Check get_misc_detail first.",
 )
 async def update_misc_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_misc_inventory_tool called for item {item_id} with amount {inventory_amount}")
     try:
         await brewfather_client.update_misc_inventory(item_id, inventory_amount)
-        return f"Miscellaneous inventory for item {item_id} updated to {inventory_amount} units."
+        return f"Miscellaneous inventory for item {item_id} updated to {inventory_amount} in the item's configured unit."
     except Exception:
         logger.exception(f"Error updating miscellaneous inventory for item {item_id}")
         raise
 
 
-@mcp.tool(
+@write_tool(
     name="update_yeast_inventory",
-    description="Sets the inventory amount for a specific yeast.",
+    description="Set absolute stock in the yeast's configured unit. Check get_yeast_detail first.",
 )
 async def update_yeast_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_yeast_inventory_tool called for item {item_id} with amount {inventory_amount}")
     try:
         await brewfather_client.update_yeast_inventory(item_id, inventory_amount)
-        return f"Yeast inventory for item {item_id} updated to {inventory_amount} packets."
+        return f"Yeast inventory for item {item_id} updated to {inventory_amount} in the item's configured unit."
     except Exception:
         logger.exception(f"Error updating yeast inventory for item {item_id}")
         raise
