@@ -1,4 +1,6 @@
+import asyncio
 import os
+import re
 from dataclasses import replace
 from urllib.parse import urlencode
 
@@ -10,6 +12,7 @@ from .queries import (
     batch_patch, field_names,
 )
 from .transport import BrewfatherTransport
+from .writes import inventory_payload, recipe_create, recipe_update, stock_change, writable_fields
 from .types import (
     FermentableDetail,
     FermentableList,
@@ -31,6 +34,12 @@ BASE_URL: str = "https://api.brewfather.app/v2"
 
 _rows = TypeAdapter(list[dict])
 _record = TypeAdapter(dict)
+
+
+def _write_id(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("Invalid resource ID")
+    return value
 
 
 class BrewfatherClient:
@@ -58,6 +67,18 @@ class BrewfatherClient:
             with open(debug_path, "w") as debug_file:
                 debug_file.write(response.text)
         return response.text
+
+    async def _create(self, endpoint: str, data: dict) -> str:
+        response = await self.transport.request("POST", self._build_url(endpoint), json=data)
+        try:
+            result = response.json()
+        except ValueError:
+            result = None
+        if isinstance(result, dict):
+            new_id = result.get("id") or result.get("_id")
+            if isinstance(new_id, str) and new_id.strip():
+                return new_id
+        raise ValueError("Creation returned no ID. Check Brewfather before retrying to avoid duplicates.")
 
     async def _make_patch_request(self, url: str, data: dict) -> None:
         response = await self.transport.request("PATCH", url, json=data)

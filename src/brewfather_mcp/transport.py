@@ -93,9 +93,12 @@ class BrewfatherTransport:
             raise RateLimitError(self._blocked_until - now)
         self._requests.append(now)
 
-    async def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+    def require(self, method: str) -> None:
         if not self.mode.allows(method):
             raise PermissionError(f"{method} is disabled in {self.mode} mode")
+
+    async def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        self.require(method)
         async with self.session() as client:
             for attempt in range(2):
                 self._reserve()

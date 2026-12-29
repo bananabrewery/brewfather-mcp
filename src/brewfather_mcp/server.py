@@ -24,6 +24,10 @@ from brewfather_mcp.inventory import (
 from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
 from brewfather_mcp.transport import RateLimitError
 from brewfather_mcp.types.brewtracker import BatchReading
+from brewfather_mcp.types.inventory import InventoryCategory
+from brewfather_mcp.writes import (
+    Additions, ItemChanges, NewItem, NewRecipe, RecipeChanges, Stock, stock_change,
+)
 
 
 logging.basicConfig(
@@ -49,9 +53,9 @@ async def lifespan(app):
 mcp = FastMCP("BrewfatherMCP", lifespan=lifespan)
 
 
-def write_tool(**kwargs):
+def write_tool(*, method="PATCH", **kwargs):
     """Only register write operations when allowed by the local policy."""
-    if brewfather_client.transport.mode.allows("PATCH"):
+    if brewfather_client.transport.mode.allows(method):
         return mcp.tool(**kwargs)
     return lambda function: function
 
