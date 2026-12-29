@@ -1,9 +1,14 @@
-from dataclasses import asdict, dataclass, replace
-from pydantic import RootModel
-from enum import StrEnum
 import os
+from dataclasses import replace
+from urllib.parse import urlencode
+
 import httpx
-import urllib.parse
+from pydantic import RootModel, TypeAdapter
+
+from .queries import (
+    API_PAGE_SIZE, DEFAULT_LIST_LIMIT, Fields, ListQueryParams, OrderByDirection,
+    batch_patch, field_names,
+)
 from .transport import BrewfatherTransport
 from .types import (
     FermentableDetail,
@@ -24,31 +29,8 @@ from .types.brewtracker import BrewTrackerStatus, BatchReadingsList, LastReading
 
 BASE_URL: str = "https://api.brewfather.app/v2"
 
-class OrderByDirection(StrEnum):
-    ASCENDING = "asc"
-    DESCENDING = "desc"
-
-DEFAULT_LIST_LIMIT = 100
-API_PAGE_SIZE = 50
-
-
-@dataclass
-class ListQueryParams:
-    include: str | None = None
-    inventory_negative: bool | None = None
-    complete: bool | None = None
-    inventory_exists: bool | None = None
-    limit: int = DEFAULT_LIST_LIMIT
-    start_after: str | None = None
-    order_by: str | None = None
-    order_by_direction: OrderByDirection | None = None
-
-    def as_query_param_str(self) -> str:
-        return urllib.parse.urlencode({
-            key: str(value).lower() if isinstance(value, bool) else value
-            for key, value in asdict(self).items()
-            if value is not None
-        })
+_rows = TypeAdapter(list[dict])
+_record = TypeAdapter(dict)
 
 
 class BrewfatherClient:
@@ -102,29 +84,42 @@ class BrewfatherClient:
             url += f"?{query_params.as_query_param_str()}"
         return url
 
-    async def _get_list[T: RootModel](
-        self, endpoint: str, model: type[T], query_params: ListQueryParams | None
-    ) -> T:
-        params = query_params or ListQueryParams()
-        if params.limit < 1:
-            raise ValueError("limit must be positive")
+    async def get_selected_detail(self, endpoint: str, item_id: str, include: Fields) -> dict:
+        """A projection may omit fields required by the full detail models."""
+        url = self._build_url(endpoint, id=item_id)
+        query = urlencode({"include": field_names(include)})
+        return _record.validate_json(await self._make_request(f"{url}?{query}"))
 
+    async def get_list_records(self, endpoint: str, params: ListQueryParams) -> list[dict]:
+        """Keep all returned fields, including nested data unknown to the summary models."""
         items = []
         cursor = params.start_after
         seen = {cursor}
         while len(items) < params.limit:
-            size = min(API_PAGE_SIZE, params.limit - len(items))
+            size = API_PAGE_SIZE if params.inventory_zero else min(API_PAGE_SIZE, params.limit - len(items))
             page = replace(params, limit=size, start_after=cursor)
             url = self._build_url(endpoint, query_params=page)
-            rows = model.model_validate_json(await self._make_request(url)).root
-            items.extend(rows[:size])
-            if len(rows) < size or len(items) == params.limit:
+            rows = _rows.validate_json(await self._make_request(url))
+            for row in rows:
+                if params.inventory_zero and row.get("inventory") != 0:
+                    continue
+                items.append(row)
+                if len(items) == params.limit:
+                    return items
+            if len(rows) < size:
                 break
-            cursor = rows[-1].id
+            # Advance by the last API row, even when the local filter matched nothing.
+            cursor = rows[-1].get("_id")
             if not cursor or cursor in seen:
                 raise ValueError(f"Invalid pagination cursor for {endpoint}")
             seen.add(cursor)
-        return model.model_validate(items)
+        return items
+
+    async def _get_list[T: RootModel](
+        self, endpoint: str, model: type[T], query_params: ListQueryParams | None
+    ) -> T:
+        rows = await self.get_list_records(endpoint, query_params or ListQueryParams())
+        return model.model_validate(rows)
 
     # Inventory endpoints
     async def get_fermentables_list(
@@ -171,7 +166,7 @@ class BrewfatherClient:
         json_response = await self._make_request(url)
         return RecipeDetail.model_validate_json(json_response)
 
-    # Add similar patterns for other inventory types (hops, yeasts, miscs)...
+    # Other inventory categories
     async def get_hops_list(
         self, query_params: ListQueryParams | None = None
     ) -> HopList:

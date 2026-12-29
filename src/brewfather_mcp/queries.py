@@ -1,0 +1,91 @@
+"""Brewfather v2 query parameters and strict batch write schema."""
+
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from typing import Annotated, Literal, TypedDict
+from urllib.parse import urlencode
+
+from pydantic import ConfigDict, Field, TypeAdapter, with_config
+
+DEFAULT_LIST_LIMIT = 100
+API_PAGE_SIZE = 50
+
+
+class OrderByDirection(StrEnum):
+    ASCENDING = "asc"
+    DESCENDING = "desc"
+
+
+# Response enums tolerate future values. Requests must use known statuses.
+Status = Literal["Planning", "Brewing", "Fermenting", "Conditioning", "Completed", "Archived"]
+Fields = list[str] | str
+Gravity = Annotated[float, Field(ge=0.1, le=1.9, allow_inf_nan=False, strict=True)]
+Volume = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
+MashPh = Annotated[float, Field(ge=0, le=14, strict=True)]
+CarbonationTemp = Annotated[float, Field(ge=-50, le=100, strict=True)]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class BatchPatch(TypedDict, total=False):
+    status: Status
+    measuredMashPh: MashPh | None
+    measuredBoilSize: Volume | None
+    measuredFirstWortGravity: Gravity | None
+    measuredPreBoilGravity: Gravity | None
+    measuredPostBoilGravity: Gravity | None
+    measuredKettleSize: Volume | None
+    measuredOg: Gravity | None
+    measuredFermenterTopUp: Volume | None
+    measuredBatchSize: Volume | None
+    measuredFg: Gravity | None
+    measuredBottlingSize: Volume | None
+    carbonationTemp: CarbonationTemp | None
+
+
+batch_patch = TypeAdapter(BatchPatch)
+status_value = TypeAdapter(Status)
+
+
+def field_names(include: Fields) -> str:
+    fields = include.split(",") if isinstance(include, str) else include
+    names = [name.strip() for name in fields]
+    if not names or any(not part.isidentifier() for name in names for part in name.split(".")):
+        raise ValueError("include must contain field names such as recipe.mash")
+    return ",".join(dict.fromkeys(names))
+
+
+@dataclass
+class ListQueryParams:
+    include: Fields | None = None
+    inventory_negative: bool | None = None
+    complete: bool | None = None
+    inventory_exists: bool | None = None
+    limit: int = DEFAULT_LIST_LIMIT
+    start_after: str | None = None
+    order_by: str | None = None
+    order_by_direction: OrderByDirection | None = None
+    status: Status | None = None
+    inventory_zero: bool = False  # Local filter, never sent to Brewfather.
+
+    def __post_init__(self):
+        if self.limit < 1:
+            raise ValueError("limit must be positive")
+        if self.complete and self.include is not None:
+            raise ValueError("Choose complete or include, not both")
+        if self.include is not None:
+            self.include = field_names(self.include)
+        if self.order_by is not None:
+            self.order_by = field_names([self.order_by])
+        if self.order_by_direction is not None:
+            self.order_by_direction = OrderByDirection(self.order_by_direction)
+        if self.status is not None:
+            self.status = status_value.validate_python(self.status)
+        if sum(bool(flag) for flag in (self.inventory_exists, self.inventory_negative, self.inventory_zero)) > 1:
+            raise ValueError("Select only one inventory filter")
+
+    def as_query_param_str(self) -> str:
+        return urlencode({
+            key: str(value).lower() if isinstance(value, bool) else value
+            for key, value in asdict(self).items()
+            if key != "inventory_zero" and value is not None
+        })
