@@ -79,7 +79,7 @@ async def test_stdio_session():
         async with ClientSession(*streams) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            assert len(tools) == 44
+            assert len(tools) == 46
             assert {t.name for t in tools if t.outputSchema} == server.STRUCTURED_TOOLS
             result = await session.call_tool("list_inventory_categories", {})
             assert not result.isError and "Hops" in result.content[0].text

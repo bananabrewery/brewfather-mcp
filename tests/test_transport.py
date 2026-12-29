@@ -12,7 +12,7 @@ from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.transport import AccessMode, RateLimitError, retry_delay
 
 
-@pytest.mark.parametrize("mode, count", [("readonly", 29), ("readwrite", 44), ("full", 50)])
+@pytest.mark.parametrize("mode, count", [("readonly", 31), ("readwrite", 46), ("full", 52)])
 def test_registered_tools(mode, count):
     # Import in a clean process so registration happens with the requested mode.
     script = """

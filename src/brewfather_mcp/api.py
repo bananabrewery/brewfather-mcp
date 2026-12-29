@@ -37,6 +37,7 @@ from .types import (
 )
 from .types.analysis import AnalysisRecipe, BatchReference
 from .types.brewtracker import BatchReadingsList, BrewTrackerStatus, LastReading
+from .types.history import HISTORY_FIELDS, HistoricalBatch
 from .writes import (
     inventory_payload,
     recipe_create,
@@ -51,6 +52,7 @@ _rows = TypeAdapter(list[dict])
 _record = TypeAdapter(dict)
 _stock_items = TypeAdapter(list[StockItem])
 _recipe_needs = TypeAdapter(list[RecipeNeeds])
+_history = TypeAdapter(list[HistoricalBatch])
 _RECIPE_INGREDIENTS = ",".join(InventoryCategory)
 
 
@@ -161,6 +163,19 @@ class BrewfatherClient:
     async def get_batch_reference(self, batch_id: str) -> BatchReference:
         return await self._detail(
             "batches", batch_id, BatchReference.model_validate_json, "measuredOg,estimatedFg,fg,recipe.fg"
+        )
+
+    async def get_history_batch(self, batch_id: str) -> HistoricalBatch:
+        return await self._detail(
+            "batches", batch_id, HistoricalBatch.model_validate_json, HISTORY_FIELDS, schema="history"
+        )
+
+    async def get_brewing_history(self, include_archived: bool) -> list[HistoricalBatch]:
+        params = ListQueryParams(
+            include=HISTORY_FIELDS, limit=API_PAGE_SIZE, status=None if include_archived else "Completed"
+        )
+        return await self._read_list(
+            "batches", params, _history.validate_json, "history", all_pages=True
         )
 
     async def get_recipe_needs(self, recipe_id: str) -> RecipeNeeds:

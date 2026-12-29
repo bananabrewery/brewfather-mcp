@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from .types.analysis import BatchReference
 from .types.batch import BatchDetail
 from .types.brewtracker import BatchReading
+from .types.history import HistoricalBatch
 
 HOUR = 3_600_000
 type Series = list[tuple[int, float]]
@@ -235,7 +236,7 @@ def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) ->
 
 
 def gravity_target(
-    batch: BatchReference | BatchDetail, field: Literal["og", "fg"]
+    batch: BatchReference | BatchDetail | HistoricalBatch, field: Literal["og", "fg"]
 ) -> tuple[str | None, float | None]:
     """Resolve the same target in the detail view and in live sensor analysis."""
     targets = (

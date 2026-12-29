@@ -50,7 +50,7 @@ async def test_analysis_contract(session):
     tools = [
         t for t in (await session.list_tools()).tools if t.name in server.ANALYSIS_TOOLS
     ]
-    assert len(tools) == 6
+    assert len(tools) == 8
     assert all(
         t.outputSchema
         and t.annotations.readOnlyHint

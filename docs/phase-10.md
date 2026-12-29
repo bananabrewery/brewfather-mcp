@@ -1,6 +1,6 @@
 # Phase 10
 
-The [MCP reference](../README.md#mcp-reference) lists the current 50 tools. Of these, 29 are available in read-only mode, 15 more allow changes and 6 require a separate deletion preview and confirmation. The server also provides the `suggest_beer_styles` prompt. The [phase 9 review](phase-9.md) records the earlier API audit.
+The [MCP reference](../README.md#mcp-reference) lists the current 52 tools. Of these, 31 are available in read-only mode, 15 more allow changes and 6 require a separate deletion preview and confirmation. The server also provides [five prompts](#brewing-assistant-prompts). The [phase 9 review](phase-9.md) records the earlier API audit.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -8,13 +8,13 @@ The [MCP reference](../README.md#mcp-reference) lists the current 50 tools. Of t
 | 10.2 | [Inventory planning and reports](../README.md#planning-and-inventory-reports) | Implemented |
 | 10.3 | [Recipe analysis](#recipe-analysis) | Implemented |
 | 10.4 | [Fermentation analysis](#fermentation-analysis) | Implemented |
-| 10.5 | Brewing history and performance statistics | Proposed |
-| 10.6 | Brewing assistant prompts and recommendations | Proposed |
+| 10.5 | [Brewing history and performance statistics](#brewing-history) | Implemented |
+| 10.6 | [Brewing assistant prompts and recommendations](#brewing-assistant-prompts) | Implemented |
 | 10.7 | Read caching and request budgets | Implemented |
 
 ## Consolidation review
 
-This review started from `e1139f7` with 400 passing tests. The changes preserve the tool names and permission modes. No new dependency, credential, service or database is required. Existing clients should send the documented argument names. In particular, a misspelled read filter now fails before any HTTP request.
+This review started from `e1139f7` with 400 passing tests. The review preserved the existing tool names and permission modes. Phases 10.5 and 10.6 subsequently added two read tools and four prompts. No new dependency, credential, service or database is required. Existing clients should send the documented argument names. In particular, a misspelled read filter now fails before any HTTP request.
 
 | Area | Behavior covered by regression tests |
 | --- | --- |
@@ -32,11 +32,6 @@ This review started from `e1139f7` with 400 passing tests. The changes preserve 
 - Run [local checks](../README.md#verification) on the candidate and verify the corresponding GitHub Actions run on the intended remote. Check open issues, pull requests and dependency alerts. A local workflow check cannot establish the state of GitHub-hosted CI.
 - With an authorized read-only account, check a recipe against the app, compare inventory prices, units and optional best-before dates, and try a batch with a known sensor and measured OG. Confirm which optional fields each account and device supplies. The automated suite uses synthetic data.
 - After deployment, reconnect the client, verify the expected [tool count](../README.md#mcp-permissions) and use the [connection check](../README.md#check-the-connection). Do not use a production write or deletion as a smoke test.
-
-**Proposed features**
-
-- **10.5** would compare historical batches and summarize efficiency, measured versus target values and trends over time. Define which batches qualify and how missing measurements affect each denominator before aggregating.
-- **10.6** would add guided prompts for planning and recommendations using the existing tools. Keep inventory uncertainty visible and preserve explicit approval of writes.
 
 **Operational limits** include local-only SSE access, per-process cache and request accounting, and non-atomic upstream reads and writes. The batch history endpoint returns all readings before local filtering. The [deployment notes](phase-9.md#verification-and-limits) describe these constraints.
 
@@ -59,6 +54,38 @@ The five [recipe tools](../README.md#recipe-analysis) read selected fields from 
 - Calculate [apparent attenuation](https://beersmith.com/blog/2010/09/07/apparent-and-real-attenuation-for-beer-brewers-part-1/) as `100 × (measuredOg − latest SG) / (measuredOg − 1)`. The measured OG must be greater than 1 and at most 1.9. A recipe estimate never supplies the original measurement. For the target, take the first valid SG from [`estimatedFg`](https://docs.brewfather.app/api/types), legacy batch `fg` and `recipe.fg`. The output identifies the field in `target_fg_source`. With no valid target, both the source and the signed difference are null.
 - Stability uses the latest valid SG and the closest sample at or before the window boundary. Require at least three distinct timestamps spanning the full window, no invalid or conflicting SG in that interval, no excessive gap and a recent last reading. Both `window_hours` and `max_gap_hours` accept 1–720 hours. Compare maximum minus minimum SG to `sg_tolerance` (0–0.1 inclusive). The defaults are 48 hours, 12 hours and 0.001 SG.
 - Alerts are review heuristics. They count adjacent SG rises over 0.003, absolute SG jumps of at least 0.010 and temperature jumps of at least 3 °C. The two jump tests require at most one hour between readings. Alerts also report stale or gapped SG, invalid or conflicting values, unidentified sensors and latest SG above measured OG. Each alert includes a count and its latest timestamp.
+
+## Brewing history
+
+[History and comparisons](../README.md#brewing-history) use [batch fields](https://docs.brewfather.app/api/types#batch-object) with `batches.read`. Targets come from the saved batch and its embedded recipe. Editing the current recipe in the library cannot retroactively change the selected targets.
+
+- **Eligibility.** The default query requests `Completed`. With `include_archived`, the server reads all statuses and keeps `Completed` and `Archived`. Archived status alone does not establish that a brew was finished. Both require at least one valid measurement below. `compare_batches` accepts any two distinct batch IDs, including unfinished batches, and reports their statuses.
+- **Filters.** The first applicable exclusion wins in this order — status, recipe ID, missing date when bounded, outside date range, no measurements. Thus `scanned` equals the sum of exclusions and `overall.batches`. The ID comes from `recipeId` when present, otherwise `recipe._id`. Missing IDs never match a specific recipe. Check the recorded ID when comparing recipe versions.
+- **Time.** Brew dates are UTC calendar days from `brewDate` in Unix milliseconds. Optional dates are inclusive. Unknown dates count in `undated_included` only for an unbounded query. Nonempty periods appear oldest first. `recent` contains up to five dated batches, newest first, with descending ID breaking timestamp ties.
+- **Statistics.** Each batch gets equal weight. For each metric, `measured_mean` uses all valid measurements. The signed and absolute mean deviations use only measurements with a valid target from that batch. The signed difference is measured minus target. `measured_change` compares the second batch to the first, regardless of date. Percentage differences are percentage points. No samples gives a zero count and null values. `measured_volume_l` sums known fermenter volumes. Its denominator is the measured count of `batch_size_l`.
+- **Reads.** Comparisons fetch both projections concurrently. History scans [batch list pages](https://docs.brewfather.app/api#get-batches) without per-batch detail calls. Date, grouping and recipe choices reuse a validated scan for the same status selection while cached. Every full page of 50 requires a follow-up request. A failed scan never publishes a partial report.
+
+| Metric | Measurement | Target in priority order |
+| --- | --- | --- |
+| `og_sg` | `measuredOg` | `estimatedOg`, `og`, `recipe.og` |
+| `fg_sg` | `measuredFg` | `estimatedFg`, `fg`, `recipe.fg` |
+| `abv_pct` | `measuredAbv` | `estimatedAbv`, `abv`, `recipe.abv` |
+| `efficiency_pct` | `measuredEfficiency` | `recipe.efficiency` |
+| `mash_efficiency_pct` | `measuredMashEfficiency` | `recipe.mashEfficiency` |
+| `batch_size_l` | `measuredBatchSize` | `recipe.batchSize` |
+
+Measurements and targets accept finite JSON numbers only. The report uses 0.1–1.9 for specific gravity, 0–100 for percentages and nonnegative liters. Invalid fields are treated as missing individually. Recorded zeros in range count. A target never supplies a missing measurement.
+
+## Brewing assistant prompts
+
+The [five prompts](../README.md#brewing-assistant-prompts) are available in all modes. They render instructions for the MCP client without making network calls or starting another model. The client decides which tools to invoke. The server still enforces the configured permissions and request limits for each call.
+
+- `recommend_next_brew` prioritizes saved recipes, flags incomplete searches and asks for lot-level checks. `suggest_beer_styles` explores broader possibilities.
+- `plan_brew_day` separates individual brew schedules from combined shopping quantities. It asks for substitution candidates and highlights incomplete stock checks.
+- `review_brewing_performance` uses monthly summaries and suggests comparing recent batches of the same known recipe. It asks for one testable change or better measurements when evidence is sparse.
+- `review_fermentation` asks for a separate review per source, including gaps and uncertainty.
+
+IDs and the optional count are validated before interpolation. The prompts direct the client to treat returned text as data, use read tools and seek separate explicit approval for any later change. These instructions guide the client. Only the server mode and API scopes enforce access.
 
 ## Read and write behavior
 
@@ -115,4 +142,4 @@ The last two rows compare the starting revision with the optimized calculation p
 
 ## Verification
 
-The consolidation suite contains 418 passing tests with 100% statement and branch coverage under `src/`. The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates and sensor histories. GitHub-hosted CI and live account behavior are separate checks.
+The phase 10 suite contains 436 passing tests with 100% statement and branch coverage under `src/`. The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates, sensor histories, statistical denominators, UTC boundaries and prompt rendering. GitHub-hosted CI and live account behavior are separate checks.

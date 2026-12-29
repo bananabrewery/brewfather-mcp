@@ -2,7 +2,7 @@
 
 Connect an MCP client to Brewfather to create and edit recipes, [plan brews and purchases](#planning-and-inventory-reports), manage inventory, inspect batches and sensor data, and update batch measurements.
 
-The [current status and roadmap](docs/phase-10.md) cover the implemented tools, verification, limitations and the two proposed phases. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
+The [current status and roadmap](docs/phase-10.md) cover the implemented tools, prompts, verification and limitations. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
 
 ## Quick start
 
@@ -43,9 +43,9 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
-| `readonly` | 29 | Read tools only. Use this for analysis. |
-| `readwrite` (default) | 44 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
-| `full` | 50 | Adds six [two-step deletion tools](#deleting-a-record). |
+| `readonly` | 31 | Read tools only. Use this for analysis. |
+| `readwrite` (default) | 46 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
+| `full` | 52 | Adds six [two-step deletion tools](#deleting-a-record). |
 
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
@@ -148,7 +148,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 50 tools and the `suggest_beer_styles` prompt. The prompt asks your client to use inventory data to suggest beer styles. The server rejects unknown top-level arguments on all tools, including misspelled filters. Nested Brewfather fields inside recipe and inventory writes remain extensible.
+The server exposes up to 52 tools and five [brewing assistant prompts](#brewing-assistant-prompts). The server rejects unknown top-level arguments on all tools, including misspelled filters. Nested Brewfather fields inside recipe and inventory writes remain extensible.
 
 ### Read tools
 
@@ -163,6 +163,7 @@ The server exposes up to 50 tools and the `suggest_beer_styles` prompt. The prom
 | Miscellaneous supplies | `list_misc_items`, `get_misc_detail(item_id)` |
 | [Recipe analysis](#recipe-analysis) | `analyze_recipe`, `compare_recipes`, `scale_recipe`, `estimate_recipe_cost`, `suggest_ingredient_substitutions` |
 | [Fermentation analysis](#fermentation-analysis) | `analyze_fermentation` |
+| [Brewing history](#brewing-history) | `analyze_brewing_history`, `compare_batches` |
 | Recipes | `list_recipes`, `get_recipe_detail(recipe_id)` |
 | Batches | `list_batches`, `get_batch_detail(batch_id)` |
 | Brewing progress | `get_batch_brewtracker(batch_id)` |
@@ -221,6 +222,35 @@ The example shows the defaults. Use the optional [reading filters](#batch-readin
 In `get_batch_detail`, a gravity labeled `(target)` is an estimate displayed when a measurement is missing. The signed `sg_above_target` is the latest valid SG minus the target FG. Check `target_fg_source` to see which field supplied the target. Missing measured OG leaves apparent attenuation unknown.
 
 Read `stability.stable` together with `stability.reason`. A value of `true` means the SG range stayed within tolerance over the window. A value of `false` means the range exceeded tolerance. A value of `null` means there is insufficient reliable evidence. Stable readings alone cannot confirm that fermentation is complete. See [window rules and anomaly thresholds](docs/phase-10.md#fermentation-analysis).
+
+### Brewing history
+
+Both tools require [`batches.read`](https://docs.brewfather.app/api#batches) and work in all modes. Use IDs from `list_batches`. Results are available as structured MCP data and JSON text.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `analyze_brewing_history` | `{"recipe_id":"ipa","start_date":"2025-01-01","end_date":"2025-12-31","group_by":"month","include_archived":false}` | Overall and chronological statistics, exclusions and the five most recent dated batches. |
+| `compare_batches` | `{"batch_id":"batch-1","other_batch_id":"batch-2"}` | Measurements, targets, their sources and deviations for two distinct batches in any status. `measured_change` is the second measurement minus the first. |
+
+Start with `{}` for annual statistics across completed batches with measurements. Set `group_by` to `month`, `year` or `none`. Use `include_archived: true` to also consider archived batches. Date bounds apply to the brew day in UTC and include both endpoints. Without bounds, undated batches contribute only to the overall figures. Recipe filtering uses the recorded ID. A matching name alone cannot identify a recipe.
+
+Each metric reports its own `measured_count` and `paired_count`. A missing target still allows a measurement into the average. Only complete pairs contribute to deviations. For example, efficiencies of 70% and 74% against a 72% target yield a mean signed deviation of zero and a mean absolute deviation of two percentage points. Missing evidence yields `null`. Volume totals cover measured liters only.
+
+The server reads selected fields in pages of 50. Date and recipe filters apply locally. A request failure or exhausted [budget](#optional-cache-and-request-settings) stops the report. See the [history rules](docs/phase-10.md#brewing-history) for units, exclusions and cache behavior.
+
+### Brewing assistant prompts
+
+Open the prompt picker in an MCP client that supports prompts, or use `prompts/list` and `prompts/get`. Prompt arguments are strings. Replace the example IDs with your own. The client follows the instructions and can request the named read tools. Rendering a prompt makes no Brewfather requests. Use `readonly` to enforce read access at the server.
+
+| Prompt | Example arguments | Guidance |
+| --- | --- | --- |
+| `suggest_beer_styles` | `{}` | Suggest BJCP styles from available ingredients and explain what is missing. |
+| `recommend_next_brew` | `{}` | Rank up to three saved recipes by stock, shortages and best-before dates. |
+| `plan_brew_day` | `{"recipe_id":"ipa","batches":"2"}` | Prepare a timed checklist per batch, a combined shopping list and possible substitutions. The optional count defaults to one and accepts 1–100. |
+| `review_brewing_performance` | `{"recipe_id":"ipa"}` | Review monthly deviations and suggest a measurable experiment. Omit the recipe ID for a general review. |
+| `review_fermentation` | `{"batch_id":"batch-1"}` | Interpret each sensor independently and identify readings that need checking. |
+
+The first prompt uses `inventory.read`. Choosing or planning a recipe also needs `recipes.read`. The two review prompts use `batches.read`. Recommendations depend on your client and the available records. Check unknown stock and unresolved matches before buying. Any changes require a separate request and explicit approval.
 
 ### Filtering and pagination
 
@@ -408,7 +438,7 @@ docker build -t brewfather-mcp:ci .
 docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
 ```
 
-The [phase 10 overview](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py tests/test_analysis.py` to exercise them with simulated Brewfather responses.
+The [phase 10 overview](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py tests/test_analysis.py tests/test_history.py` to exercise them with simulated Brewfather responses.
 
 See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
 

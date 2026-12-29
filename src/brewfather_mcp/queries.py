@@ -19,6 +19,7 @@ class OrderByDirection(StrEnum):
 # Response enums tolerate future values. Requests must use known statuses.
 Status = Literal["Planning", "Brewing", "Fermenting", "Conditioning", "Completed", "Archived"]
 Fields = list[str] | str
+ResourceId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 Gravity = Annotated[float, Field(ge=0.1, le=1.9, allow_inf_nan=False, strict=True)]
 Volume = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
 MashPh = Annotated[float, Field(ge=0, le=14, strict=True)]
