@@ -19,6 +19,8 @@ class YeastBase(BaseModel):
     Core yeast fields present in all contexts.
     """
     name: str
+    laboratory: str | None = None
+    product_id: str | None = Field(alias="productId", default=None)
     type: str | None = None  # "Ale", "Lager", "Wheat", etc.
     attenuation: float | None = None # Percentage (may be 0-100 or 0-1?)
 
@@ -55,8 +57,6 @@ class YeastDetail(Yeast, VersionedModel):
     Extended yeast model with all additional properties from inventory detail context.
     """
     # Laboratory and product info
-    laboratory: str | None = None
-    product_id: str | None = Field(alias="productId", default=None)
     lot_number: str | None = Field(alias="lotNumber", default=None)
     
     # Performance characteristics
@@ -98,8 +98,6 @@ class RecipeYeast(YeastBase):
     amount: float | None = None
     
     # Laboratory and product info
-    laboratory: str | None = None
-    product_id: str | None = Field(alias="productId", default=None)
     form: YeastForm | None = None
     unit: str | None = None
     description: str | None = None

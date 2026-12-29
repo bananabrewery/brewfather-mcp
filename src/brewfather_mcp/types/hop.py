@@ -20,6 +20,8 @@ class HopBase(BaseModel):
     Core hop fields present in all contexts.
     """
     name: str
+    origin: str | None = None
+    year: int | None = None
     type: str | None = None  # Form type like "Pellet"
     alpha: float | None = None  # Alpha acid percentage
 
@@ -32,7 +34,6 @@ class Hop(HopBase, InventoryItem):
     """
     Represents a hop from inventory list context.
     """
-    year: int | None = None
     use: HopUse | None = None
 
     model_config = {
@@ -60,7 +61,6 @@ class HopDetail(Hop, VersionedModel):
     hsi: float | None = None  # Hop Storage Index
     
     # Growing and processing info
-    origin: str | None = None
     usage: str | None = None  # "Aroma", "Bittering", "Both"
     
     # Documentation
@@ -96,7 +96,6 @@ class RecipeHop(HopBase):
     # Common recipe fields
     beta: float | None = None
     temp: float | None = None
-    origin: str | None = None
     
     # Dry hop specific fields
     actual_time: int | None = Field(alias="actualTime", default=None)

@@ -1,6 +1,7 @@
 """Shared recipe formatting utilities."""
 
 from brewfather_mcp.types import RecipeDetail
+from brewfather_mcp.units import FERMENTABLE_UNIT, HOP_UNIT
 
 
 def display(value, fallback="N/A") -> str:
@@ -91,8 +92,8 @@ Dry Hop Rate: {quantity(recipe.sum_dry_hop_per_liter, 'g/L')}
 
 Ingredient Totals:
 -----------------
-Total Fermentables: {quantity(recipe.fermentables_total_amount, 'kg')}
-Total Hops: {quantity(recipe.hops_total_amount, 'g')}
+Total Fermentables: {quantity(recipe.fermentables_total_amount, FERMENTABLE_UNIT)}
+Total Hops: {quantity(recipe.hops_total_amount, HOP_UNIT)}
 
 Equipment Profile:
 ----------------
@@ -102,7 +103,7 @@ Fermentables:
 ------------
 """
     for ferm in recipe.fermentables:
-        formatted_response += f"{ferm.name}: {quantity(ferm.amount, 'kg')} ({quantity(ferm.percentage, '%')}) - {display(ferm.type)}"
+        formatted_response += f"{ferm.name}: {quantity(ferm.amount, FERMENTABLE_UNIT)} ({quantity(ferm.percentage, '%')}) - {display(ferm.type)}"
         if ferm.use:
             formatted_response += f" ({ferm.use})"
         if ferm.time is not None:
@@ -111,7 +112,7 @@ Fermentables:
 
     formatted_response += "\nHops Schedule:\n-------------\n"
     for hop in recipe.hops:
-        formatted_response += f"{hop.name}: {quantity(hop.amount, 'g')} ({quantity(hop.alpha, '%')} AA) - {display(hop.use)}"
+        formatted_response += f"{hop.name}: {quantity(hop.amount, HOP_UNIT)} ({quantity(hop.alpha, '%')} AA) - {display(hop.use)}"
         if hop.time is not None:
             formatted_response += f" for {duration(hop.time, hop.time_unit, hop.use)}"
         if hop.temp is not None:

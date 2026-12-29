@@ -49,6 +49,19 @@ For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Gra
 
 After changing the mode, restart the local process or run `docker compose up -d --force-recreate`. Reconnect your MCP client to refresh its tool list.
 
+### Optional cache and request settings
+
+Existing `.env` files work unchanged. The defaults below apply to stdio and SSE. To override them, add the variables to `.env` and restart the process or recreate the Compose container.
+
+| Variable | Default | Accepted values | Effect |
+| --- | ---: | --- | --- |
+| `BREWFATHER_MCP_CACHE_TTL_SECONDS` | 30 | 0–3600 | Seconds to reuse identical recipe, batch and inventory reads. Set to 0 for fresh sequential reads. |
+| `BREWFATHER_MCP_REQUEST_BUDGET` | 20 | 1–500 | Maximum HTTP attempts per tool invocation, including pages, retries and parallel categories. |
+
+Use whole numbers. Invalid settings prevent startup. Keep at least 8 attempts for the default inventory summary with four full categories, plus headroom for retries. Copying, appending and confirming deletion can each require two requests.
+
+Changes made in the Brewfather app or a different process may take up to the configured interval to appear. If you frequently edit in the app while using the MCP, consider a shorter interval or 0. See [HTTP limits](#http-limits) for cache exclusions and quota behavior.
+
 ### Local HTTP with uv
 
 Use uv 0.14.0 to match CI. The project selects Python 3.13 via `.python-version`. uv manages the virtual environment in `.venv` and installs the dependencies pinned in `uv.lock`. No manual activation is needed.
@@ -166,7 +179,7 @@ The six ingredient, recipe and batch detail tools also accept `include` for a JS
 
 - `list_batches` accepts `status`. Valid values are `Planning`, `Brewing`, `Fermenting`, `Conditioning`, `Completed` and `Archived`.
 - Ingredient lists default to positive stock. Use `inventory_exists=false` for all recorded items, `inventory_negative=true` for negative stock or `inventory_zero=true` for exact zero. The zero filter scans pages locally until enough matches are found or the list ends. Missing stock is excluded.
-- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It fetches up to four categories concurrently, one page at a time per category. It flags categories that failed or reached the limit. Authentication and rate-limit errors stop the summary. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
+- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It fetches up to four categories concurrently, one page at a time per category. It flags categories that failed or reached the limit. Authentication, rate-limit and request-budget errors stop the summary. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
 
 Example MCP arguments for `list_batches` to get the five most recent fermenting batches with their fermentation profiles.
 
@@ -203,6 +216,12 @@ Example arguments for `get_batch_readings` or `get_batch_readings_summary`.
 ### HTTP limits
 
 The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/api#rate-limit) per running MCP process. Other processes sharing a key consume the same upstream allowance. On HTTP 429 the server honors `Retry-After` across sessions (60 seconds if missing or invalid). It retries a GET once for waits of up to five seconds. Longer waits are reported to the client. Writes are never automatically retried.
+
+A single tool call has a [separate request budget](#optional-cache-and-request-settings). If it runs out, the tool reports an error instead of returning a truncated result. Reduce `limit`, use `start_after`, narrow the filters or increase the budget. A zero-stock search can scan many pages even with a small limit.
+
+Identical reads share work while in progress, even with a zero cache lifetime. Only complete, validated results are stored. Cache hits and callers waiting on the same request consume no additional HTTP allowance. Sessions using one server share its in-memory cache, with at most 128 entries and 8 MiB of JSON payloads. A write attempt or a 401/403 response invalidates stored reads.
+
+Sensor readings, tracker data, deletion previews and rechecks, and source reads for copying or appending always go to Brewfather. Local debug capture also bypasses the cache.
 
 ### Write tools
 
@@ -313,6 +332,7 @@ Run the following checks from the repository root. Tests set dummy credentials, 
 ```bash
 uv sync --locked
 uv run --locked ruff check
+PYTHONPATH=src uv run --locked python scripts/benchmark_phase10.py
 uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
 uv build --wheel
 uv audit --locked
@@ -324,6 +344,8 @@ The coverage threshold combines statements and branches. The audit needs interne
 docker build -t brewfather-mcp:ci .
 docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
 ```
+
+The [phase 10.1 and 10.7 review](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. Ingredient matching is an internal Python API. The MCP tool list is unchanged.
 
 See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
 

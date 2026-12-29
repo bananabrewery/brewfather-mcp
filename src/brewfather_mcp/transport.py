@@ -5,13 +5,16 @@ import math
 import os
 import time
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 
 import httpx
+
+from .cache import ReadCache
 
 
 class AccessMode(StrEnum):
@@ -57,6 +60,25 @@ def retry_delay(header: str | None) -> float:
     return 60
 
 
+def _setting(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+        if minimum <= value <= maximum:
+            return value
+    except ValueError:
+        pass
+    raise ValueError(f"{name} must be an integer between {minimum} and {maximum}")
+
+
+class RequestBudgetError(RuntimeError):
+    """One tool exhausted its own allowance, independently of the hourly limit."""
+
+
+@dataclass
+class _Budget:
+    remaining: int
+
+
 class BrewfatherTransport:
     HOURLY_LIMIT = 500
     MAX_RETRY_WAIT = 5
@@ -64,6 +86,12 @@ class BrewfatherTransport:
     def __init__(self, auth: httpx.BasicAuth):
         self.mode = AccessMode.from_env()
         self.auth = auth
+        self.cache = ReadCache(
+            _setting("BREWFATHER_MCP_CACHE_TTL_SECONDS", 30, 0, 3600),
+            local_errors=(RequestBudgetError,),
+        )
+        self.request_budget = _setting("BREWFATHER_MCP_REQUEST_BUDGET", 20, 1, self.HOURLY_LIMIT)
+        self._budget = ContextVar[_Budget | None]("brewfather_budget", default=None)
         self._client = ContextVar[httpx.AsyncClient | None]("brewfather_http", default=None)
         self._requests: deque[float] = deque()
         self._blocked_until = 0.0
@@ -82,6 +110,19 @@ class BrewfatherTransport:
             finally:
                 self._client.reset(token)
 
+    @contextmanager
+    def tool_call(self):
+        # asyncio tasks inherit a reference to the same counter. Never reset
+        # an outer allowance when a tool calls another tool.
+        if self._budget.get() is not None:
+            yield
+            return
+        token = self._budget.set(_Budget(self.request_budget))
+        try:
+            yield
+        finally:
+            self._budget.reset(token)
+
     def _reserve(self):
         # No await between checking and reserving on the server's event loop.
         now = time.monotonic()
@@ -91,6 +132,14 @@ class BrewfatherTransport:
             self._blocked_until = max(self._blocked_until, self._requests[0] + 3600)
         if now < self._blocked_until:
             raise RateLimitError(self._blocked_until - now)
+        budget = self._budget.get()
+        if budget is not None:
+            if not budget.remaining:
+                raise RequestBudgetError(
+                    f"Tool request budget of {self.request_budget} exhausted. "
+                    "Narrow the query or adjust BREWFATHER_MCP_REQUEST_BUDGET."
+                )
+            budget.remaining -= 1
         self._requests.append(now)
 
     def require(self, method: str) -> None:
@@ -102,7 +151,18 @@ class BrewfatherTransport:
         async with self.session() as client:
             for attempt in range(2):
                 self._reserve()
-                response = await client.request(method, url, **kwargs)
+                if method == "GET":
+                    response = await client.request(method, url, **kwargs)
+                else:
+                    # A timed-out write may have reached Brewfather. Invalidate
+                    # on both sides, including reads started while it was in flight.
+                    self.cache.clear()
+                    try:
+                        response = await client.request(method, url, **kwargs)
+                    finally:
+                        self.cache.clear()
+                if response.status_code in (401, 403):
+                    self.cache.clear()
                 if response.status_code != 429:
                     return response.raise_for_status()
                 delay = retry_delay(response.headers.get("Retry-After"))

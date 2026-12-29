@@ -111,6 +111,7 @@ async def test_long_cooldown_shared_by_endpoints(respx_mock):
 @pytest.mark.asyncio
 async def test_sliding_window(monkeypatch, respx_mock):
     client = BrewfatherClient()
+    client.transport.cache.ttl = 0  # Exercise the HTTP limiter on every call.
     client.transport.HOURLY_LIMIT = 2
     # Patch the module reference only, leaving the event loop clock alone.
     clock = type("Clock", (), {"now": 0, "monotonic": lambda self: self.now})()

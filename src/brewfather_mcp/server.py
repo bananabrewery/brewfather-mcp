@@ -33,9 +33,10 @@ from brewfather_mcp.queries import (
     Volume,
     batch_patch,
 )
-from brewfather_mcp.transport import RateLimitError
+from brewfather_mcp.transport import RateLimitError, RequestBudgetError
 from brewfather_mcp.types.brewtracker import BatchReading
 from brewfather_mcp.types.inventory import InventoryCategory
+from brewfather_mcp.units import FERMENTABLE_UNIT, HOP_UNIT
 from brewfather_mcp.writes import (
     Additions,
     ItemChanges,
@@ -78,7 +79,8 @@ class BrewfatherMCP(FastMCP):
                 if isinstance(value, str) and value.strip() == "null" and fields[key].get("type") != "string":
                     raise ToolError(f"Use JSON null instead of the string 'null' for {key}")
         try:
-            return await super().call_tool(name, arguments)
+            with brewfather_client.transport.tool_call():
+                return await super().call_tool(name, arguments)
         except ToolError as exc:
             # Validation errors can embed entire records, including private notes.
             cause = exc.__cause__
@@ -201,7 +203,7 @@ async def read_fermentables(
             formatted = f"""Name: {item.name}
 Type: {display(item.type)}
 Supplier: {item.supplier}
-Quantity: {quantity(item.inventory, "kg")}
+Quantity: {quantity(item.inventory, FERMENTABLE_UNIT)}
 Identifier: {item.id}
 """
 
@@ -228,7 +230,7 @@ async def read_fermentable_detail(identifier: str, include: Fields | None = None
         formatted_response = f"""Name: {item.name}
 Type: {display(item.type)}
 Supplier: {item.supplier}
-Inventory: {quantity(item.inventory, 'kg')}
+Inventory: {quantity(item.inventory, FERMENTABLE_UNIT)}
 Use: {display(item.use)}
 Time: {duration(item.time, item.time_unit, item.use)}
 Origin: {item.origin}
@@ -327,7 +329,7 @@ Use: {item.use}
 Usage: {item.usage}
 Alpha Acid (% A.A): {display(item.alpha)}
 Beta: {item.beta}
-Inventory: {quantity(item.inventory, 'g')}
+Inventory: {quantity(item.inventory, HOP_UNIT)}
 Time: {duration(item.time, item.time_unit, item.use)}
 IBU: {item.ibu}
 Oil: {item.oil}
@@ -339,7 +341,7 @@ Farnesene: {item.farnesene}
 HSI: {item.hsi}
 Year: {item.year}
 Temp: {quantity(item.temp, '°C')}
-Amount: {quantity(item.amount, 'g')}
+Amount: {quantity(item.amount, HOP_UNIT)}
 Substitutes: {item.substitutes}
 Used In: {item.used_in}
 Notes: {item.notes}
@@ -470,7 +472,7 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
     async def section(name, fetch):
         try:
             rows = await fetch(brewfather_client, limit)
-        except RateLimitError:
+        except (RateLimitError, RequestBudgetError):
             raise
         except HTTPStatusError as exc:
             code = exc.response.status_code
@@ -1028,7 +1030,7 @@ def _register_item_tools(kind: str, category: InventoryCategory, unit: str, exam
         return f"{kind.title()} {item_id} updated successfully."
 
 
-_register_item_tools("fermentable", InventoryCategory.FERMENTABLES, "kg", "type, color, supplier")
+_register_item_tools("fermentable", InventoryCategory.FERMENTABLES, FERMENTABLE_UNIT, "type, color, supplier")
 _register_item_tools("hop", InventoryCategory.HOPS, "grams", "alpha, year, origin, use")
 _register_item_tools("yeast", InventoryCategory.YEASTS, "the configured unit", "form, laboratory, attenuation")
 _register_item_tools("misc", InventoryCategory.MISCS, "the configured unit", "type, use, unit, time")
@@ -1061,7 +1063,7 @@ async def update_fermentable_inventory_tool(
     item_id: str, inventory_amount: Stock | None = None, inventory_adjust: Stock | None = None,
 ) -> str:
     return await _write_stock(
-        brewfather_client.update_fermentable_inventory, "Fermentable", "kg",
+        brewfather_client.update_fermentable_inventory, "Fermentable", FERMENTABLE_UNIT,
         item_id, inventory_amount, inventory_adjust,
     )
 

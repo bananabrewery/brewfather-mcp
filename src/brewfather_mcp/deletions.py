@@ -12,6 +12,7 @@ from pydantic import StrictBool
 
 from .api import BrewfatherClient, detail_url
 from .transport import AccessMode
+from .units import FERMENTABLE_UNIT, HOP_UNIT
 
 CONFIRMATION_SECONDS = 300
 
@@ -74,9 +75,9 @@ class DeletionSession:
             if resource == Resource.BATCH and isinstance(record.get("recipe"), dict):
                 preview["recipe_name"] = record["recipe"].get("name")
             if resource == Resource.FERMENTABLE:
-                preview["unit"] = "kg"
+                preview["unit"] = FERMENTABLE_UNIT
             elif resource == Resource.HOP:
-                preview["unit"] = "g"
+                preview["unit"] = HOP_UNIT
             return {
                 "status": "confirmation_required",
                 "resource": resource.name.lower(),

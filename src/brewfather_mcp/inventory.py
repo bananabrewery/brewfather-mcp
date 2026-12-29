@@ -2,6 +2,7 @@
 
 from .api import BrewfatherClient, ListQueryParams
 from .formatter import display, quantity
+from .units import FERMENTABLE_UNIT, HOP_UNIT
 from .utils import AnyDictList
 
 
@@ -14,7 +15,7 @@ async def get_fermentables_summary(client: BrewfatherClient, limit: int) -> AnyD
             "Type": display(item.type),
             "Friability": display(item.friability),
             "Best Before Date": display(item.best_before_date),
-            "Inventory Amount": quantity(item.inventory, "kg"),
+            "Inventory Amount": quantity(item.inventory, FERMENTABLE_UNIT),
         }
         for item in items.root
     ]
@@ -29,7 +30,7 @@ async def get_hops_summary(client: BrewfatherClient, limit: int) -> AnyDictList:
             "Year": display(item.year),
             "Alpha Acid": quantity(item.alpha, "%"),
             "Best Before Date": display(item.best_before_date),
-            "Inventory Amount": quantity(item.inventory, "g"),
+            "Inventory Amount": quantity(item.inventory, HOP_UNIT),
         }
         for item in items.root
     ]

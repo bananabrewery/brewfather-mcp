@@ -9,6 +9,7 @@ class FermentableBase(InventoryItem):
     Core fermentable fields present in all contexts.
     """
     name: str
+    origin: str | None = None
     type: str | None = None
     supplier: str | None = None
     friability: float | None = None
@@ -29,7 +30,6 @@ class FermentableDetail(FermentableBase, VersionedModel):
     potential_percentage: float | None = Field(alias="potentialPercentage", default=None)
 
     grain_category: str | None = Field(alias="grainCategory", default=None)
-    origin: str | None = None
     notes: str | None = None
     ibu_per_amount: float | None = Field(alias="ibuPerAmount", default=None)
     max_in_batch: float | None = Field(alias="maxInBatch", default=None)

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -54,6 +55,10 @@ def detail_url(endpoint: str, id: str) -> str:
     return f"{BASE_URL}/{endpoint}/{id}"
 
 
+def _debug_enabled() -> bool:
+    return os.getenv("BREWFATHER_MCP_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _capture(url: str, data: bytes) -> None:
     cwd = Path.cwd()
     # The documented stdio launch runs from src/. Keep captures at the repo root.
@@ -83,14 +88,34 @@ class BrewfatherClient:
         # Serialize recipe read/modify/write sequences across local MCP sessions.
         self._recipe_edits = asyncio.Lock()
 
-    async def _make_request(self, url: str) -> str:
+    async def _make_request(self, url: str) -> bytes:
         response = await self.transport.request("GET", url)
-        if os.getenv("BREWFATHER_MCP_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}:
+        if _debug_enabled():
             try:
                 await asyncio.to_thread(_capture, url, response.content)
             except OSError:
                 logging.getLogger(__name__).warning("Could not save debug response")
-        return response.text
+        return response.content
+
+    async def _detail[T](
+        self, endpoint: str, item_id: str, parse: Callable[[bytes], T], include: Fields | None = None,
+    ) -> T:
+        url = detail_url(endpoint, item_id)
+        if include is not None:
+            url += "?" + urlencode({"include": field_names(include)})
+
+        def validate(data: bytes) -> T:
+            result = parse(data)
+            # Field projections can omit the ID. A mismatched response must
+            # never be served again under a different record's key.
+            returned = result.get("_id", item_id) if isinstance(result, dict) else getattr(result, "id", None)
+            if returned != item_id:
+                raise ValueError("Detail response did not match the requested ID")
+            return result
+
+        if _debug_enabled():
+            return validate(await self._make_request(url))
+        return await self.transport.cache.read(url, lambda: self._make_request(url), validate)
 
     async def _create(self, endpoint: str, data: dict) -> str:
         response = await self.transport.request("POST", f"{BASE_URL}/{endpoint}", json=data)
@@ -114,12 +139,24 @@ class BrewfatherClient:
 
     async def get_selected_detail(self, endpoint: str, item_id: str, include: Fields) -> dict:
         """A projection may omit fields required by the full detail models."""
-        url = detail_url(endpoint, id=item_id)
-        query = urlencode({"include": field_names(include)})
-        return _record.validate_json(await self._make_request(f"{url}?{query}"))
+        return await self._detail(endpoint, item_id, _record.validate_json, include)
 
     async def get_list_records(self, endpoint: str, params: ListQueryParams) -> list[dict]:
         """Keep all returned fields, including nested data unknown to the summary models."""
+        return await self._read_list(endpoint, params, _rows.validate_json, "raw")
+
+    async def _read_list[T](
+        self, endpoint: str, params: ListQueryParams, parse: Callable[[bytes], T], schema: str,
+    ) -> T:
+        # Only store complete, validated results. Avoid mixing pages from
+        # different cache lifetimes. inventory_zero is absent from the API URL.
+        params = replace(params)
+        key = f"{schema}:{endpoint}?{params.as_query_param_str()}&local_zero={params.inventory_zero}"
+        if _debug_enabled():
+            return parse(await self._list_bytes(endpoint, params))
+        return await self.transport.cache.read(key, lambda: self._list_bytes(endpoint, params), parse)
+
+    async def _list_bytes(self, endpoint: str, params: ListQueryParams) -> bytes:
         items = []
         cursor = params.start_after
         seen = {cursor}
@@ -127,7 +164,8 @@ class BrewfatherClient:
             size = API_PAGE_SIZE if params.inventory_zero else min(API_PAGE_SIZE, params.limit - len(items))
             page = replace(params, limit=size, start_after=cursor)
             url = f"{BASE_URL}/{endpoint}?{page.as_query_param_str()}"
-            rows = _rows.validate_json(await self._make_request(url))
+            data = await self._make_request(url)
+            rows = _rows.validate_json(data)
             for row in rows:
                 row_id = row.get("_id")
                 if not isinstance(row_id, str) or not row_id or row_id in seen:
@@ -138,18 +176,21 @@ class BrewfatherClient:
                     continue
                 items.append(row)
                 if len(items) == params.limit:
-                    return items
-            if len(rows) < size:
+                    break
+            if len(rows) < size or len(items) == params.limit:
+                if cursor == params.start_after and len(rows) == len(items):
+                    return data
                 break
             # Advance by the last API row, even when the local filter matched nothing.
             cursor = rows[-1]["_id"]
-        return items
+        return _rows.dump_json(items)
 
     async def _get_list[T: RootModel](
         self, endpoint: str, model: type[T], query_params: ListQueryParams | None
     ) -> T:
-        rows = await self.get_list_records(endpoint, query_params or ListQueryParams())
-        return model.model_validate(rows)
+        return await self._read_list(
+            endpoint, query_params or ListQueryParams(), model.model_validate_json, model.__name__
+        )
 
     async def create_inventory_item(self, category: InventoryCategory, item: dict) -> str:
         payload = inventory_payload(item, create=True)
@@ -167,11 +208,7 @@ class BrewfatherClient:
         return await self._get_list(f"inventory/{InventoryCategory.FERMENTABLES}", FermentableList, query_params)
 
     async def get_fermentable_detail(self, id: str) -> FermentableDetail:
-        url = detail_url(
-            f"inventory/{InventoryCategory.FERMENTABLES}", id=id
-        )
-        json_response = await self._make_request(url)
-        return FermentableDetail.model_validate_json(json_response)
+        return await self._detail(f"inventory/{InventoryCategory.FERMENTABLES}", id, FermentableDetail.model_validate_json)
 
     async def update_fermentable_inventory(
         self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
@@ -187,9 +224,7 @@ class BrewfatherClient:
         return await self._get_list("batches", BatchList, query_params)
 
     async def get_batch_detail(self, id: str) -> BatchDetail:
-        url = detail_url("batches", id=id)
-        json_response = await self._make_request(url)
-        return BatchDetail.model_validate_json(json_response)
+        return await self._detail("batches", id, BatchDetail.model_validate_json)
 
     async def update_batch_detail(self, id: str, data: dict) -> None:
         payload = batch_patch.validate_python(data)
@@ -205,9 +240,7 @@ class BrewfatherClient:
         return await self._get_list("recipes", RecipeList, query_params)
 
     async def get_recipe_detail(self, id: str) -> RecipeDetail:
-        url = detail_url("recipes", id=id)
-        json_response = await self._make_request(url)
-        return RecipeDetail.model_validate_json(json_response)
+        return await self._detail("recipes", id, RecipeDetail.model_validate_json)
 
     async def _recipe_snapshot(self, recipe_id: str) -> dict:
         # Keep the original ingredient objects. The display model drops unknown fields.
@@ -251,11 +284,7 @@ class BrewfatherClient:
         return await self._get_list(f"inventory/{InventoryCategory.HOPS}", HopList, query_params)
     
     async def get_hop_detail(self, id: str) -> HopDetail:
-        url = detail_url(
-            f"inventory/{InventoryCategory.HOPS}", id=id
-        )
-        json_response = await self._make_request(url)
-        return HopDetail.model_validate_json(json_response)
+        return await self._detail(f"inventory/{InventoryCategory.HOPS}", id, HopDetail.model_validate_json)
     
     async def update_hop_inventory(
         self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
@@ -270,11 +299,7 @@ class BrewfatherClient:
         return await self._get_list(f"inventory/{InventoryCategory.YEASTS}", YeastList, query_params)
     
     async def get_yeast_detail(self, id: str) -> YeastDetail:
-        url = detail_url(
-            f"inventory/{InventoryCategory.YEASTS}", id=id
-        )
-        json_response = await self._make_request(url)
-        return YeastDetail.model_validate_json(json_response)
+        return await self._detail(f"inventory/{InventoryCategory.YEASTS}", id, YeastDetail.model_validate_json)
     
     async def update_yeast_inventory(
         self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
@@ -289,11 +314,7 @@ class BrewfatherClient:
         return await self._get_list(f"inventory/{InventoryCategory.MISCS}", MiscList, query_params)
 
     async def get_misc_detail(self, id: str) -> MiscDetail:
-        url = detail_url(
-            f"inventory/{InventoryCategory.MISCS}", id=id
-        )
-        json_response = await self._make_request(url)
-        return MiscDetail.model_validate_json(json_response)
+        return await self._detail(f"inventory/{InventoryCategory.MISCS}", id, MiscDetail.model_validate_json)
     
     async def update_misc_inventory(
         self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
