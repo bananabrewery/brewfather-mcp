@@ -1,6 +1,26 @@
 from datetime import datetime
 from enum import StrEnum
-from pydantic import BaseModel, RootModel, Field
+from pydantic import BaseModel, Field
+
+class ReadEnum(StrEnum):
+    """Preserve new API values without rejecting the entire response."""
+    @classmethod
+    def _missing_(cls, value):
+        if isinstance(value, str):
+            member = str.__new__(cls, value)
+            member._name_ = None
+            member._value_ = value
+            return member
+        return None
+
+
+class Tag(BaseModel):
+    display: str | None = None
+    value: str | None = None
+
+    def __str__(self):
+        return self.display or self.value or ""
+
 
 class Timestamp(BaseModel):
     """Represents a timestamp with seconds and nanoseconds."""
@@ -13,6 +33,9 @@ class Timestamp(BaseModel):
         return datetime.fromtimestamp(self.seconds + (self.nanoseconds / 1e9))
     
 class VersionedModel(BaseModel):
+    data_rev: str | None = Field(alias="_data_rev", default=None)
+    created_at: str | None = Field(alias="createdAt", default=None)
+    updated_at: str | None = Field(alias="updatedAt", default=None)
     # Version tracking fields found in API responses (but not always)
     version: str | None = Field(alias="_version", default=None)
     created: Timestamp | None = Field(alias="_created", default=None)
@@ -20,28 +43,32 @@ class VersionedModel(BaseModel):
     timestamp_ms: int | None = Field(alias="_timestamp_ms", default=None)
     rev: str | None = Field(alias="_rev", default=None)
 
-class CarbonationType(StrEnum):
+class CarbonationType(ReadEnum):
     SUGAR = "Sugar"
     KEG_FORCE = "Keg (Force)"
+    KEG_FORCE_QUICK = "Keg (Force Quick)"
+    KEG_SUGAR = "Keg (Sugar)"
     CO2_TABS = "CO2 Tabs"
 
-class FgFormula(StrEnum):
+class FgFormula(ReadEnum):
     NORMAL = "normal"
     ADVANCED = "adv"
 
-class IbuFormula(StrEnum):
+class IbuFormula(ReadEnum):
     TINSETH = "tinseth"
     RAGER = "rager"
 
 
-class MashStepType(StrEnum):
+class MashStepType(ReadEnum):
     INFUSION = "Infusion"
     TEMPERATURE = "Temperature"
     DECOCTION = "Decoction"
 
-class FermentationStepType(StrEnum):
+class FermentationStepType(ReadEnum):
     PRIMARY = "Primary"
     SECONDARY = "Secondary"
+    TERTIARY = "Tertiary"
+    CARBONATION = "Carbonation"
     CONDITIONING = "Conditioning"
     COLD_CRASH = "Cold Crash"
 
@@ -51,7 +78,7 @@ class MashStep(BaseModel):
     name: str | None = None
     type: MashStepType
     step_temp: float = Field(alias="stepTemp")
-    step_time: int = Field(alias="stepTime")
+    step_time: float = Field(alias="stepTime")
     ramp_time: int | None = Field(alias="rampTime", default=None)
     infuse_temp: float | None = Field(alias="infuseTemp", default=None)
     infuse_amount: float | None = Field(alias="infuseAmount", default=None)
@@ -120,9 +147,11 @@ class EquipmentProfileDetail(EquipmentProfile):
 class FermentationStep(BaseModel):
     """Single step in a fermentation schedule"""
     type: FermentationStepType
+    name: str | None = None
+    actual_ramp_time: float | None = Field(alias="actualRampTime", default=None)
     step_temp: float = Field(alias="stepTemp")
-    step_time: int = Field(alias="stepTime")
-    actual_time: int | None = Field(alias="actualTime", default=None)
+    step_time: float = Field(alias="stepTime")
+    actual_time: float | None = Field(alias="actualTime", default=None)
     display_step_temp: float | None = Field(alias="displayStepTemp", default=None)
     display_pressure: float | None = Field(alias="displayPressure", default=None)
     pressure: float | None = None
@@ -139,18 +168,18 @@ class FermentationSchedule(BaseModel):
 
 class WaterProfile(BaseModel):
     """Water profile with mineral content and pH"""
-    name: str
+    name: str | None = None
     type: str = "source"
-    calcium: float
-    magnesium: float
-    sodium: float
-    chloride: float
-    sulfate: float
-    bicarbonate: float
-    ph: float
-    hardness: float
-    alkalinity: float
-    residual_alkalinity: float = Field(alias="residualAlkalinity")
+    calcium: float | None = None
+    magnesium: float | None = None
+    sodium: float | None = None
+    chloride: float | None = None
+    sulfate: float | None = None
+    bicarbonate: float | None = None
+    ph: float | None = None
+    hardness: float | None = None
+    alkalinity: float | None = None
+    residual_alkalinity: float | None = Field(alias="residualAlkalinity", default=None)
 
 class WaterAdjustment(BaseModel):
     """Water adjustment amounts"""
@@ -160,7 +189,7 @@ class WaterAdjustment(BaseModel):
     chloride: float = 0
     sulfate: float = 0
     bicarbonate: float = 0
-    volume: float
+    volume: float | None = None
     calcium_chloride: float | None = Field(alias="calciumChloride", default=None)
     calcium_sulfate: float | None = Field(alias="calciumSulfate", default=None)
     magnesium_sulfate: float | None = Field(alias="magnesiumSulfate", default=None)
@@ -169,17 +198,18 @@ class WaterAdjustment(BaseModel):
 
 class WaterSettings(BaseModel):
     """Complete water profile and adjustment settings"""
-    source: WaterProfile
-    mash: WaterProfile
-    sparge: WaterProfile
-    total: WaterProfile
-    mash_adjustments: WaterAdjustment = Field(alias="mashAdjustments")
-    sparge_adjustments: WaterAdjustment = Field(alias="spargeAdjustments")
-    total_adjustments: WaterAdjustment = Field(alias="totalAdjustments")
-    enable_sparge_adjustments: bool = Field(alias="enableSpargeAdjustments")
-    mash_ph: float = Field(alias="mashPh")
-    acid_ph_adjustment: float = Field(alias="acidPhAdjustment")
-    sparge_acid_ph_adjustment: float = Field(alias="spargeAcidPhAdjustment")
+    target: WaterProfile | None = None
+    source: WaterProfile | None = None
+    mash: WaterProfile | None = None
+    sparge: WaterProfile | None = None
+    total: WaterProfile | None = None
+    mash_adjustments: WaterAdjustment | None = Field(alias="mashAdjustments", default=None)
+    sparge_adjustments: WaterAdjustment | None = Field(alias="spargeAdjustments", default=None)
+    total_adjustments: WaterAdjustment | None = Field(alias="totalAdjustments", default=None)
+    enable_sparge_adjustments: bool | None = Field(alias="enableSpargeAdjustments", default=None)
+    mash_ph: float | None = Field(alias="mashPh", default=None)
+    acid_ph_adjustment: float | None = Field(alias="acidPhAdjustment", default=None)
+    sparge_acid_ph_adjustment: float | None = Field(alias="spargeAcidPhAdjustment", default=None)
 
     model_config = {
         "populate_by_name": True,

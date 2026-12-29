@@ -1,7 +1,6 @@
 from datetime import datetime
 from typing import List, Optional, Dict, Any
-from pydantic import AliasPath, BaseModel, Field, RootModel
-from enum import StrEnum
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, RootModel
 
 from .fermentable import BatchFermentable
 from .hop import BatchHop
@@ -9,16 +8,19 @@ from .misc import BatchMisc
 from .recipe import RecipeDetail
 from .yeast import BatchYeast
 
-from .base import BoilStep, CarbonationType, Timestamp, VersionedModel
-from .inventory import InventoryItem
+from .base import ReadEnum, Tag, BoilStep, CarbonationType, VersionedModel
 
 class BatchMeasurement(BaseModel):
     """Measurement reading in a batch"""
     type: str
-    value: float
-    unit: str
-    time: datetime
-    comment: Optional[str] = None
+    value: Any
+    unit: str | None = None
+    time: datetime | None = Field(validation_alias=AliasChoices("timestamp", "time"), default=None)
+    comment: str | None = Field(validation_alias=AliasChoices("text", "comment"), default=None)
+    status: str | None = None
+    specific_measurement: str | None = Field(
+        validation_alias=AliasChoices("spesificMeasurement", "specificMeasurement"), default=None
+    )
 
 class BatchNote(BaseModel):
     """Note entry in a batch"""
@@ -26,7 +28,7 @@ class BatchNote(BaseModel):
     type: str | None = None
     timestamp: int
 
-class BatchStatus(StrEnum):
+class BatchStatus(ReadEnum):
     PLANNING = "Planning"
     BREWING = "Brewing"
     FERMENTING = "Fermenting"
@@ -35,22 +37,33 @@ class BatchStatus(StrEnum):
     ARCHIVED = "Archived"
 
 class Batch(BaseModel):
-    name: str
+    name: str | None = None
     id: str = Field(alias="_id")
-    batch_no: int = Field(alias="batchNo")
+    batch_no: int | None = Field(alias="batchNo", default=None)
     brew_date: Optional[int] = Field(alias="brewDate", default=None)
     status: BatchStatus = Field(default=BatchStatus.PLANNING)
     brewer: Optional[str] = None
     # Recipe is an object containing a name.
-    recipe_name: str = Field(validation_alias=AliasPath("recipe", "name"))
+    recipe_name: str | None = Field(validation_alias=AliasPath("recipe", "name"), default=None)
 
 class BatchDetail(Batch, VersionedModel):
     """Represents a batch with fields from Brewfather API."""
+    parent: str | None = Field(alias="_parent", default=None)
+    attachment_count: int | None = Field(alias="attachmentCount", default=None)
+    batch_notes: str | None = Field(alias="batchNotes", default=None)
+    carbonation_temp: float | None = Field(alias="carbonationTemp", default=None)
+    img_url: str | None = None
+    info: str | None = None
+    measured_boil_time: float | None = Field(alias="measuredBoilTime", default=None)
+    measured_bottling_temp: float | None = Field(alias="measuredBottlingTemp", default=None)
+    taste_logs: list[dict] | None = Field(alias="tasteLogs", default=None)
+    taste_notes: str | None = Field(alias="tasteNotes", default=None)
+    taste_rating: float | None = Field(alias="tasteRating", default=None)
     recipe_id: Optional[str] = Field(alias="recipeId", default=None)
     measurements: List[BatchMeasurement] = Field(default_factory=list)
     notes: List[BatchNote] = Field(default_factory=list)
     measurement_devices: List[Dict[str, Any]] = Field(alias="measurementDevices", default_factory=list)
-    tags: List[str] = Field(default_factory=list)
+    tags: List[Tag | str] = Field(default_factory=list)
     brewed: bool = False
     og: Optional[float] = None
     fg: Optional[float] = None

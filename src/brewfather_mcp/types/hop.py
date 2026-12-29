@@ -1,13 +1,12 @@
 from typing import List
-from pydantic import BaseModel, Field, RootModel, field_validator
-from enum import StrEnum
+from pydantic import BaseModel, Field, RootModel
 
-from .base import VersionedModel
-from .inventory import InventoryItem
-import brewfather_mcp.utils as utils
+from .base import ReadEnum, VersionedModel
+from .inventory import InventoryDate, InventoryItem
 
 
-class HopUse(StrEnum):
+class HopUse(ReadEnum):
+    MASH = "Mash"
     BOIL = "Boil"
     DRY_HOP = "Dry Hop"
     AROMA = "Aroma"
@@ -32,6 +31,7 @@ class Hop(HopBase, InventoryItem):
     """
     Represents a hop from inventory list context.
     """
+    year: int | None = None
     use: HopUse | None = None
 
     model_config = {
@@ -44,6 +44,11 @@ class HopDetail(Hop, VersionedModel):
     Extended hop model with all additional properties from inventory detail context.
     """
     # Chemical composition (oil analysis)
+    aroma: dict | None = None
+    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
+    geraniol: float | None = None
+    linalool: float | None = None
+    time_unit: str | None = Field(alias="timeUnit", default=None)
     beta: float | None = None
     oil: float | None = None
     myrcene: float | None = None
@@ -55,18 +60,15 @@ class HopDetail(Hop, VersionedModel):
     
     # Growing and processing info
     origin: str | None = None
-    year: int | None = None
     usage: str | None = None  # "Aroma", "Bittering", "Both"
     
     # Documentation
-    notes: str = ""
+    notes: str | None = None
     substitutes: str = ""
     used_in: str = Field(alias="usedIn", default="")
     user_notes: str = Field(alias="userNotes", default="")
     
     # Dates and storage
-    best_before_date: str | None = Field(alias="bestBeforeDate", default=None)
-    manufacturing_date: str | None = Field(alias="manufacturingDate", default=None)
     lot_number: str | None = Field(alias="lotNumber", default=None)
     
     # System fields
@@ -74,7 +76,7 @@ class HopDetail(Hop, VersionedModel):
     
     # Brewing parameters (when used in recipes)
     amount: float | None = None
-    time: int | None = None
+    time: float | None = None
     temp: float | None = None
     ibu: float = 0
 
@@ -82,17 +84,12 @@ class HopDetail(Hop, VersionedModel):
         "populate_by_name": True,
     }
 
-    @field_validator("manufacturing_date", "best_before_date", mode="before")
-    @classmethod
-    def convert_timestamp_to_isodate(cls, value):
-        return utils.convert_timestamp_to_iso8601(value)
-
 
 class RecipeHop(HopBase):
     """Hop addition in a recipe context"""
     # Recipe-specific required fields
     amount: float
-    time: int | None = None
+    time: float | None = None
     use: HopUse | None = None
     ibu: float = 0
     
@@ -117,15 +114,14 @@ class RecipeHop(HopBase):
     
     # Additional info
     usage: str | None = None
-    year: int | None = None
     notes: str | None = None
     user_notes: str | None = Field(alias="userNotes", default=None)
     substitutes: str | None = None
     used_in: str | None = Field(alias="usedIn", default=None)
     
     # Dates
-    best_before_date: str | None = Field(alias="bestBeforeDate", default=None)
-    manufacturing_date: str | None = Field(alias="manufacturingDate", default=None)
+    best_before_date: InventoryDate = Field(alias="bestBeforeDate", default=None)
+    manufacturing_date: InventoryDate = Field(alias="manufacturingDate", default=None)
     
     # Optional inventory link
     inventory: float | None = None

@@ -1,7 +1,4 @@
-
-from pydantic import BaseModel, RootModel, Field, field_validator
-
-from brewfather_mcp import utils
+from pydantic import BaseModel, RootModel, Field
 
 from .base import VersionedModel
 from .inventory import InventoryItem
@@ -13,6 +10,7 @@ class FermentableBase(InventoryItem):
     name: str
     type: str
     supplier: str | None = None
+    friability: float | None = None
     attenuation: float | None = None
 
     model_config = {
@@ -20,6 +18,11 @@ class FermentableBase(InventoryItem):
     }
 
 class FermentableDetail(FermentableBase, VersionedModel):
+    amount: float | None = None
+    percentage: float | None = None
+    time: float | None = None
+    time_unit: str | None = Field(alias="timeUnit", default=None)
+    use: str | None = None
     color: float | None = None
     potential: float | None = None
     potential_percentage: float | None = Field(alias="potentialPercentage", default=None)
@@ -37,7 +40,6 @@ class FermentableDetail(FermentableBase, VersionedModel):
     coarse_fine_diff: float | None = Field(alias="coarseFineDiff", default=None)
     fan: float | None = None
     fgdb: float | None = None
-    friability: float | None = None
     moisture: float | None = None
     protein: float | None = None
     diastatic_power: float | None = Field(alias="diastaticPower", default=None)
@@ -46,8 +48,6 @@ class FermentableDetail(FermentableBase, VersionedModel):
     substitutes: str = ""
     used_in: str = Field(alias="usedIn", default="")
     user_notes: str = Field(alias="userNotes", default="")
-    best_before_date: str | None = Field(alias="bestBeforeDate", default=None)
-    manufacturing_date: str | None = Field(alias="manufacturingDate", default=None)
     
     hidden: bool = False
     
@@ -55,19 +55,15 @@ class FermentableDetail(FermentableBase, VersionedModel):
     lovibond: float | None = None
     cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
 
-    @field_validator("manufacturing_date", "best_before_date", mode="before")
-    @classmethod
-    def convert_timestamp_to_isodate(cls, value):
-        return utils.convert_timestamp_to_iso8601(value)
 
 class FermentableList(RootModel[list[FermentableBase]]):
     pass
 
 class RecipeFermentable(FermentableDetail):
     """Fermentable ingredient in a recipe context"""
+    id: str | None = Field(alias="_id", default=None)
     # Recipe-specific required fields
     amount: float
-    percentage: float | None = None
     add_after_boil: bool = Field(alias="addAfterBoil", default=False)
     
     model_config = {

@@ -16,23 +16,16 @@ AnyDict = dict[str, str | int | float | None]
 AnyDictList = list[AnyDict]
 
 
-def convert_timestamp_to_iso8601(value: int | None) -> str | None:
-    """Convert Unix timestamp to ISO 8601 formatted string."""
-    if not value:
+def convert_timestamp_to_iso8601(value: int | float | str | None) -> str | None:
+    """Preserve ISO dates and accept Unix timestamps in seconds or milliseconds."""
+    if value is None or value == "":
         return None
-
-    # If the value is an integer (Unix timestamp), convert it
-    if value:
-        # Check if it's in milliseconds (13 digits) or seconds (10 digits)
-        if len(str(value)) > 10:  # milliseconds
-            timestamp_seconds = value / 1000
-        else:  # seconds
-            timestamp_seconds = value
-
-        dt = datetime.fromtimestamp(timestamp_seconds)
-        return dt.isoformat()
-    else:
-        return None
+    if isinstance(value, str) and not value.isdecimal():
+        return value
+    timestamp = float(value)
+    if abs(timestamp) >= 10**11:
+        timestamp /= 1000
+    return datetime.fromtimestamp(timestamp).isoformat()
 
 
 async def get_in_batches[TReturn: "InventoryItem", TIterable: "InventoryItem"](
@@ -51,7 +44,7 @@ async def get_in_batches[TReturn: "InventoryItem", TIterable: "InventoryItem"](
 
 
 def empty_if_null(s: AnyType | None) -> str:
-    if not s:
+    if s is None:
         return ""
     else:
         return s

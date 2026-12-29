@@ -1,14 +1,13 @@
 from typing import Any, Dict
-from pydantic import BaseModel, Field, RootModel, field_validator
-from enum import StrEnum
+from pydantic import BaseModel, Field, RootModel
 
-from .base import BoilStep, EquipmentProfile, EquipmentProfileDetail, FermentationSchedule, FgFormula, IbuFormula, MashSchedule, Timestamp, WaterSettings
+from .base import ReadEnum, Tag, BoilStep, EquipmentProfile, EquipmentProfileDetail, FermentationSchedule, FgFormula, IbuFormula, MashSchedule, Timestamp, WaterSettings
 from .fermentable import RecipeFermentable
 from .hop import RecipeHop
 from .misc import RecipeMisc
 from .yeast import RecipeYeast
 
-class RecipeType(StrEnum):
+class RecipeType(ReadEnum):
     ALL_GRAIN = "All Grain"
     EXTRACT = "Extract"
     PARTIAL_MASH = "Partial Mash"
@@ -52,6 +51,11 @@ class Recipe(BaseModel):
 
 class RecipeDetail(Recipe):
     """Detailed recipe model with all properties"""
+    carbonation_temp: float | None = Field(alias="carbonationTemp", default=None)
+    fg_estimated: float | None = Field(alias="fgEstimated", default=None)
+    img_url: str | None = None
+    priming_sugar_equiv: float | None = Field(alias="primingSugarEquiv", default=None)
+    teaser: str | None = None
     # Basic properties
     batch_size: float | None = Field(alias="batchSize", default=None)
     boil_size: float | None = Field(alias="boilSize", default=None)
@@ -88,7 +92,7 @@ class RecipeDetail(Recipe):
     
     # Metadata
     notes: str | None = None
-    tags: list[str] | None = None
+    tags: list[Tag | str] | None = None
     public: bool | None = None
     hidden: bool = Field(default=False)
     search_tags: list[str] = Field(alias="searchTags", default_factory=list)
@@ -108,7 +112,6 @@ class RecipeDetail(Recipe):
     defaults: Dict[str, Any] | None = None
     nutrition: Dict[str, Any] | None = None
     total_gravity: float | None = Field(alias="totalGravity", default=None)
-    og_plato: float | None = Field(alias="ogPlato", default=None)
     first_wort_gravity: float | None = Field(alias="firstWortGravity", default=None)
     data: Dict[str, Any] | None = None
     
@@ -125,7 +128,6 @@ class RecipeDetail(Recipe):
     avg_weighted_hopstand_temp: float | None = Field(alias="avgWeightedHopstandTemp", default=None)
     diasmatic_power: float | None = Field(alias="diastaticPower", default=None)
     primary_temp: float | None = Field(alias="primaryTemp", default=None)
-    first_wort_gravity: float | None = Field(alias="firstWortGravity", default=None)
     fermentable_ibu: float | None = Field(alias="fermentableIbu", default=None)
     extra_gravity: float | None = Field(alias="extraGravity", default=None)
     path: str | None = None

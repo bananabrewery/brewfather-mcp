@@ -34,6 +34,7 @@ API_PAGE_SIZE = 50
 
 @dataclass
 class ListQueryParams:
+    include: str | None = None
     inventory_negative: bool | None = None
     complete: bool | None = None
     inventory_exists: bool | None = None

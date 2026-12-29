@@ -47,6 +47,7 @@ def mock_brewfather_client(mocker):
 
     fermentable = MagicMock(
         name="Test Malt",
+        time=None,
         type="Grain",
         supplier="Test Supplier",
         inventory=5.0,
@@ -261,6 +262,9 @@ def mock_brewfather_client(mocker):
     misc_item.id = "test-misc-id"
     misc_item.name = "Test Misc Item"
     misc_item.type = "Fining"
+    misc_item.unit = "ml"
+    misc_item.time = 0
+    misc_item.time_unit = "min"
     misc_item.inventory = 10.0
     misc_item.notes = "Test notes for misc"
     miscs_list = MagicMock(spec=MiscList)
@@ -331,7 +335,7 @@ class TestBrewfatherMCP:
             result = await read_yeasts()
             assert "Test Yeast" in result
             assert "75" in result
-            assert "2 packets" in result
+            assert "2 pkg" in result
 
     @pytest.mark.asyncio
     async def test_read_yeasts_detail(self, mock_brewfather_client):
@@ -512,6 +516,8 @@ class TestBrewfatherMCP:
             mock_brewfather_client.get_misc_detail.assert_called_once_with("test-misc-id")
             assert "Name: Test Misc Item" in result
             assert "Notes: Test notes for misc" in result
+            assert "Time: 0 min" in result
+            assert "Inventory: 10.0 ml" in result
 
     @pytest.mark.asyncio
     async def test_read_misc_detail_error(self, mock_brewfather_client):
@@ -557,7 +563,7 @@ class TestBrewfatherMCP:
             amount = 5.0
             result = await update_misc_inventory_tool(item_id, amount)
             mock_brewfather_client.update_misc_inventory.assert_called_once_with(item_id, amount)
-            assert result == f"Miscellaneous inventory for item {item_id} updated to {amount} units."
+            assert result == f"Miscellaneous inventory for item {item_id} updated to {amount} in the item's configured unit."
 
     @pytest.mark.asyncio
     async def test_update_yeast_inventory_tool_success(self, mock_brewfather_client):
@@ -566,4 +572,4 @@ class TestBrewfatherMCP:
             amount = 3.0
             result = await update_yeast_inventory_tool(item_id, amount)
             mock_brewfather_client.update_yeast_inventory.assert_called_once_with(item_id, amount)
-            assert result == f"Yeast inventory for item {item_id} updated to {amount} packets."
+            assert result == f"Yeast inventory for item {item_id} updated to {amount} in the item's configured unit."

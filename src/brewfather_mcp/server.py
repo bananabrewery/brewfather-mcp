@@ -1,7 +1,11 @@
-import asyncio
 import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Optional
 
 from dotenv import load_dotenv
+from httpx import HTTPStatusError
+from pydantic import ValidationError
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.prompts.base import Message
 from mcp.types import TextContent
@@ -13,9 +17,8 @@ from brewfather_mcp.inventory import (
     get_yeast_summary,
     get_miscs_summary,
 )
-from brewfather_mcp.formatter import format_recipe_details
-from typing import Optional
-from datetime import datetime
+from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
+from brewfather_mcp.transport import RateLimitError
 
 
 logging.basicConfig(
@@ -114,7 +117,9 @@ async def read_fermentable_detail(identifier: str) -> str:
         formatted_response = f"""Name: {item.name}
 Type: {item.type}
 Supplier: {item.supplier}
-Inventory: {item.inventory}
+Inventory: {quantity(item.inventory, 'kg')}
+Use: {display(item.use)}
+Time: {duration(item.time, item.time_unit, item.use)}
 Origin: {item.origin}
 Grain Category: {item.grain_category}
 Potential: {item.potential}
@@ -165,7 +170,7 @@ async def read_hops(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = N
         for item in data.root:
             formatted = f"""Identifier: {item.id}
 Alpha Acids (A.A): {item.alpha}
-Quantity: {item.inventory} grams
+Quantity: {quantity(item.inventory, "grams")}
 Name: {item.name}
 Type: {item.type}
 Use: {item.use}
@@ -196,8 +201,8 @@ Use: {item.use}
 Usage: {item.usage}
 Alpha Acid (% A.A): {item.alpha}
 Beta: {item.beta}
-Inventory: {item.inventory}
-Time: {item.time}
+Inventory: {quantity(item.inventory, 'g')}
+Time: {duration(item.time, item.time_unit, item.use)}
 IBU: {item.ibu}
 Oil: {item.oil}
 Myrcene: {item.myrcene}
@@ -207,8 +212,8 @@ Cohumulone: {item.cohumulone}
 Farnesene: {item.farnesene}
 HSI: {item.hsi}
 Year: {item.year}
-Temp: {item.temp}
-Amount: {item.amount}
+Temp: {quantity(item.temp, '°C')}
+Amount: {quantity(item.amount, 'g')}
 Substitutes: {item.substitutes}
 Used In: {item.used_in}
 Notes: {item.notes}
@@ -221,7 +226,7 @@ ID: {item.id}
 """
         return formatted
 
-    except:
+    except Exception:
         logger.exception("Error happened")
         raise
 
@@ -236,13 +241,14 @@ async def read_yeasts(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None =
     try:
         params = ListQueryParams(limit=limit, start_after=start_after)
         params.inventory_exists = True
+        params.include = "unit"
         data = await brewfather_client.get_yeasts_list(params)
 
         formatted_response: list[str] = []
         for item in data.root:
             formatted = f"""Identifier: {item.id}
 Attenuation (%): {item.attenuation}
-Quantity: {item.inventory} packets
+Quantity: {quantity(item.inventory, item.unit)}
 Name: {item.name}
 Type: {item.type}
 """
@@ -250,7 +256,7 @@ Type: {item.type}
             formatted_response.append(formatted)
 
         return "---\n".join(formatted_response)
-    except:
+    except Exception:
         logger.exception("Error happened")
         raise
 
@@ -270,20 +276,23 @@ Type: {item.type}
 Form: {item.form}
 Laboratory: {item.laboratory}
 Product ID: {item.product_id}
-Inventory: {item.inventory}
-Amount: {item.amount}
-Unit: {item.unit}
+Inventory: {quantity(item.inventory, item.unit)}
+Amount: {quantity(item.amount, item.unit)}
+Unit: {display(item.unit)}
 Attenuation: {item.attenuation}
 Min Attenuation: {item.min_attenuation}
 Max Attenuation: {item.max_attenuation}
 Flocculation: {item.flocculation}
-Min Temp: {item.min_temp}
-Max Temp: {item.max_temp}
+Min Temp: {quantity(item.min_temp, '°C')}
+Max Temp: {quantity(item.max_temp, '°C')}
 Max ABV: {item.max_abv}
 Cells Per Package: {item.cells_per_pkg}
 Age Rate: {item.age_rate}
 Ferments All: {item.ferments_all}
-Description: {item.description}
+Description: {display(item.description)}
+Notes: {display(item.notes)}
+Best for: {display(item.best_for)}
+Starter: {display(item.starter)}
 User Notes: {item.user_notes}
 Hidden: {item.hidden}
 Best Before Date: {item.best_before_date}
@@ -392,16 +401,16 @@ async def read_batches_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | 
                 datetime.fromtimestamp(item.brew_date / 1000).strftime(
                     "%Y-%m-%d %H:%M:%S"
                 )
-                if item.brew_date
+                if item.brew_date is not None
                 else "N/A"
             )
             formatted = f"""ID: {item.id}
-Name: {item.name}
-Batch Number: {item.batch_no or 'N/A'}
+Name: {display(item.name)}
+Batch Number: {display(item.batch_no)}
 Status: {item.status or 'N/A'}
 Brewer: {item.brewer or 'N/A'}
 Brew Date: {brew_date_str}
-Recipe Name: {item.recipe_name}
+Recipe Name: {display(item.recipe_name)}
 """
             formatted_response.append(formatted)
         return "---\n".join(formatted_response) if formatted_response else "No batches found."
@@ -422,22 +431,22 @@ async def read_batch_detail(batch_id: str) -> str:
             datetime.fromtimestamp(item.brew_date / 1000).strftime(
                 "%Y-%m-%d %H:%M:%S"
             )
-            if item.brew_date
+            if item.brew_date is not None
             else "N/A"
         )
         # Format dates
         fermentation_start_str = (
-            item.fermentation_start_date.strftime("%Y-%m-%d %H:%M:%S")
+            item.fermentation_start_date.astimezone().strftime("%Y-%m-%d %H:%M:%S")
             if item.fermentation_start_date
             else "N/A"
         )
         fermentation_end_str = (
-            item.fermentation_end_date.strftime("%Y-%m-%d %H:%M:%S")
+            item.fermentation_end_date.astimezone().strftime("%Y-%m-%d %H:%M:%S")
             if item.fermentation_end_date
             else "N/A"
         )
         bottling_date_str = (
-            item.bottling_date.strftime("%Y-%m-%d %H:%M:%S")
+            item.bottling_date.astimezone().strftime("%Y-%m-%d %H:%M:%S")
             if item.bottling_date
             else "N/A"
         )
@@ -445,8 +454,8 @@ async def read_batch_detail(batch_id: str) -> str:
         formatted_response = f"""Batch Details:
 ==============
 ID: {item.id}
-Name: {item.name}
-Batch Number: {item.batch_no or 'N/A'}
+Name: {display(item.name)}
+Batch Number: {display(item.batch_no)}
 Status: {item.status or 'N/A'}
 Brewer: {item.brewer or 'N/A'}
 Brewed: {'Yes' if item.brewed else 'No'}
@@ -465,81 +474,83 @@ Bottling Date: {bottling_date_str}
 
 Gravity & Alcohol:
 -----------------
-Original Gravity (OG): {item.measured_og or item.og or 'N/A'}
-Final Gravity (FG): {item.measured_fg or item.fg or 'N/A'}
-ABV: {item.measured_abv or item.abv or 'N/A'}%
+Original Gravity (OG): {display(item.measured_og, item.og)}
+Final Gravity (FG): {display(item.measured_fg, item.fg)}
+ABV: {display(item.measured_abv, item.abv)}%
 
 Carbonation:
 -----------
 Type: {item.carbonation_type or 'N/A'}
-Level: {item.carbonation_level or (item.recipe.carbonation if item.recipe else None) or 'N/A'} volumes
+Level: {display(item.carbonation_level, item.recipe.carbonation if item.recipe else None)} volumes
 
-Tags: {', '.join(item.tags) if item.tags else 'None'}
+Carbonation temperature: {quantity(item.carbonation_temp, '°C')}
+
+Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
 """
         
         # Add brew day measurements if any exist
         brew_measurements = []
-        if item.measured_mash_ph:
+        if item.measured_mash_ph is not None:
             # Mash pH target is typically from water profile
-            target_ph = getattr(item.recipe, 'mash', {}).get('ph') if item.recipe else None
-            if target_ph:
+            target_ph = item.recipe.water.mash_ph if item.recipe and item.recipe.water else None
+            if target_ph is not None:
                 delta = item.measured_mash_ph - target_ph
                 brew_measurements.append(f"Mash pH: {item.measured_mash_ph} ({delta:+.2f})")
             else:
                 brew_measurements.append(f"Mash pH: {item.measured_mash_ph}")
         
-        if item.measured_first_wort_gravity:
+        if item.measured_first_wort_gravity is not None:
             brew_measurements.append(f"First Wort Gravity: {item.measured_first_wort_gravity}")
         
-        if item.measured_pre_boil_gravity:
+        if item.measured_pre_boil_gravity is not None:
             # Compare to recipe pre-boil gravity
             target_pre_boil = getattr(item.recipe, 'pre_boil_gravity', None) if item.recipe else None
-            if target_pre_boil:
+            if target_pre_boil is not None:
                 delta = item.measured_pre_boil_gravity - target_pre_boil
                 brew_measurements.append(f"Pre-Boil Gravity: {item.measured_pre_boil_gravity} ({delta:+.3f})")
             else:
                 brew_measurements.append(f"Pre-Boil Gravity: {item.measured_pre_boil_gravity}")
         
-        if item.measured_boil_size:
+        if item.measured_boil_size is not None:
             # Compare to recipe boil size
             target_boil_size = getattr(item.recipe, 'boil_size', None) if item.recipe else None
-            if target_boil_size:
+            if target_boil_size is not None:
                 delta = item.measured_boil_size - target_boil_size
                 brew_measurements.append(f"Boil Size: {item.measured_boil_size}L ({delta:+.2f}L)")
             else:
                 brew_measurements.append(f"Boil Size: {item.measured_boil_size}L")
         
-        if item.measured_post_boil_gravity:
+        if item.measured_post_boil_gravity is not None:
             # Compare to recipe post-boil gravity
             target_post_boil = getattr(item.recipe, 'post_boil_gravity', None) if item.recipe else None
-            if target_post_boil:
+            if target_post_boil is not None:
                 delta = item.measured_post_boil_gravity - target_post_boil
                 brew_measurements.append(f"Post-Boil Gravity: {item.measured_post_boil_gravity} ({delta:+.3f})")
             else:
                 brew_measurements.append(f"Post-Boil Gravity: {item.measured_post_boil_gravity}")
         
-        if item.measured_kettle_size:
+        if item.measured_kettle_size is not None:
             brew_measurements.append(f"Kettle Size: {item.measured_kettle_size}L")
         
-        if item.measured_og:
+        if item.measured_og is not None:
             # Compare to recipe OG
             target_og = getattr(item.recipe, 'og', None) if item.recipe else None
-            if target_og:
+            if target_og is not None:
                 delta = item.measured_og - target_og
                 brew_measurements.append(f"Measured OG: {item.measured_og} ({delta:+.3f})")
             else:
                 brew_measurements.append(f"Measured OG: {item.measured_og}")
         
-        if item.measured_batch_size:
+        if item.measured_batch_size is not None:
             # Compare to recipe batch size
             target_batch_size = getattr(item.recipe, 'batch_size', None) if item.recipe else None
-            if target_batch_size:
+            if target_batch_size is not None:
                 delta = item.measured_batch_size - target_batch_size
                 brew_measurements.append(f"Batch Size: {item.measured_batch_size}L ({delta:+.2f}L)")
             else:
                 brew_measurements.append(f"Batch Size: {item.measured_batch_size}L")
         
-        if item.measured_fermenter_top_up:
+        if item.measured_fermenter_top_up is not None:
             brew_measurements.append(f"Fermenter Top-Up: {item.measured_fermenter_top_up}L")
         
         if brew_measurements:
@@ -549,58 +560,58 @@ Tags: {', '.join(item.tags) if item.tags else 'None'}
         
         # Add fermentation measurements if any exist
         fermentation_measurements = []
-        if item.measured_fg:
+        if item.measured_fg is not None:
             # Compare to recipe FG
             target_fg = getattr(item.recipe, 'fg', None) if item.recipe else None
-            if target_fg:
+            if target_fg is not None:
                 delta = item.measured_fg - target_fg
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg} ({delta:+.3f})")
             else:
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg}")
         
-        if item.measured_abv:
+        if item.measured_abv is not None:
             # Compare to recipe ABV
             target_abv = getattr(item.recipe, 'abv', None) if item.recipe else None
-            if target_abv:
+            if target_abv is not None:
                 delta = item.measured_abv - target_abv
                 fermentation_measurements.append(f"Measured ABV: {item.measured_abv}% ({delta:+.2f}%)")
             else:
                 fermentation_measurements.append(f"Measured ABV: {item.measured_abv}%")
         
-        if item.measured_attenuation:
+        if item.measured_attenuation is not None:
             # Compare to recipe attenuation
             target_attenuation = getattr(item.recipe, 'attenuation', None) if item.recipe else None
-            if target_attenuation:
+            if target_attenuation is not None:
                 delta = item.measured_attenuation - target_attenuation
                 fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}% ({delta:+.2f}%)")
             else:
                 fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}%")
         
-        if item.measured_bottling_size:
+        if item.measured_bottling_size is not None:
             fermentation_measurements.append(f"Bottling Size: {item.measured_bottling_size}L")
         
-        if item.measured_efficiency:
+        if item.measured_efficiency is not None:
             # Compare to recipe brewhouse efficiency
             target_efficiency = getattr(item.recipe, 'efficiency', None) if item.recipe else None
-            if target_efficiency:
+            if target_efficiency is not None:
                 delta = item.measured_efficiency - target_efficiency
                 fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}% ({delta:+.2f}%)")
             else:
                 fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}%")
         
-        if item.measured_mash_efficiency:
+        if item.measured_mash_efficiency is not None:
             # Compare to recipe mash efficiency
             target_mash_eff = getattr(item.recipe, 'mash_efficiency', None) if item.recipe else None
-            if target_mash_eff:
+            if target_mash_eff is not None:
                 delta = item.measured_mash_efficiency - target_mash_eff
                 fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}% ({delta:+.2f}%)")
             else:
                 fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}%")
         
-        if item.measured_kettle_efficiency:
+        if item.measured_kettle_efficiency is not None:
             fermentation_measurements.append(f"Kettle Efficiency: {item.measured_kettle_efficiency}%")
         
-        if item.measured_conversion_efficiency:
+        if item.measured_conversion_efficiency is not None:
             fermentation_measurements.append(f"Conversion Efficiency: {item.measured_conversion_efficiency}%")
         
         if fermentation_measurements:
@@ -608,6 +619,15 @@ Tags: {', '.join(item.tags) if item.tags else 'None'}
             for measurement in fermentation_measurements:
                 formatted_response += f"- {measurement}\n"
         
+        for label, value in (
+            ("Batch notes", item.batch_notes),
+            ("Tasting notes", item.taste_notes),
+            ("Taste rating", item.taste_rating),
+            ("Bottling temperature", quantity(item.measured_bottling_temp, "°C") if item.measured_bottling_temp is not None else None),
+        ):
+            if value is not None:
+                formatted_response += f"\n{label}: {value}\n"
+
         if item.notes:
             formatted_response += "\nNotes:\n"
             for note in item.notes:
@@ -617,9 +637,9 @@ Tags: {', '.join(item.tags) if item.tags else 'None'}
         if item.measurements:
             formatted_response += "\nMeasurements:\n-------------\n"
             for measurement in item.measurements:
-                meas_time = measurement.time.strftime("%Y-%m-%d %H:%M:%S") if hasattr(measurement, 'time') and measurement.time else "N/A"
-                comment = f" ({measurement.comment})" if hasattr(measurement, 'comment') and measurement.comment else ""
-                formatted_response += f"- {measurement.type}: {measurement.value} {measurement.unit} [{meas_time}]{comment}\n"
+                meas_time = measurement.time.astimezone().strftime("%Y-%m-%d %H:%M:%S") if measurement.time else "N/A"
+                comment = f" ({measurement.comment})" if measurement.comment else ""
+                formatted_response += f"- {measurement.specific_measurement or measurement.type}: {measurement.value}{' ' + measurement.unit if measurement.unit else ''} [{meas_time}]{comment}\n"
         
         if item.measurement_devices:
             formatted_response += "\nMeasurement Devices:\n------------------\n"
@@ -754,6 +774,7 @@ async def read_miscs_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | No
     try:
         params = ListQueryParams(limit=limit, start_after=start_after)
         params.inventory_exists = True
+        params.include = "unit,notes"
         data = await brewfather_client.get_miscs_list(params)
 
         formatted_response: list[str] = []
@@ -761,7 +782,7 @@ async def read_miscs_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | No
             formatted = f"""ID: {item.id}
 Name: {item.name}
 Type: {item.type or 'N/A'}
-Inventory: {item.inventory} units (actual unit depends on item)
+Inventory: {quantity(item.inventory, item.unit)}
 Notes: {item.notes or 'N/A'}
 """
             formatted_response.append(formatted)
@@ -778,16 +799,15 @@ Notes: {item.notes or 'N/A'}
 async def read_misc_detail(item_id: str) -> str:
     logger.info(f"received request for miscellaneous item detail: {item_id}")
     try:
-        # Assuming Miscellaneous model in types.py might be simple for list view.
-        # For full details, a MiscellaneousDetail model would be needed.
         item = await brewfather_client.get_misc_detail(item_id)
         formatted_response = f"""ID: {item.id}
 Name: {item.name}
 Type: {item.type or 'N/A'}
-Inventory: {item.inventory} units
+Inventory: {quantity(item.inventory, item.unit)}
+Use: {display(item.use)}
+Time: {duration(item.time, item.time_unit, item.use, item.time_is_days)}
 Notes: {item.notes or 'N/A'}
 """
-        # Add more fields if a more detailed model (e.g., MiscellaneousDetail) is implemented
         return formatted_response
     except Exception:
         logger.exception(f"Error happened while fetching miscellaneous item detail for {item_id}")

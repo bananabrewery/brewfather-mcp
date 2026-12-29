@@ -1,5 +1,10 @@
 from enum import StrEnum, auto
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, BeforeValidator
+from typing import Annotated
+
+from ..utils import convert_timestamp_to_iso8601
+
+InventoryDate = Annotated[str | None, BeforeValidator(convert_timestamp_to_iso8601)]
 
 class InventoryCategory(StrEnum):
     FERMENTABLES = auto()
@@ -10,3 +15,5 @@ class InventoryCategory(StrEnum):
 class InventoryItem(BaseModel):
     id: str | None = Field(alias="_id")
     inventory: float | None = None
+    best_before_date: InventoryDate = Field(alias="bestBeforeDate", default=None)
+    manufacturing_date: InventoryDate = Field(alias="manufacturingDate", default=None)
