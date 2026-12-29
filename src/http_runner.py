@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 """HTTP/SSE runner for the Brewfather MCP server."""
 
 import argparse

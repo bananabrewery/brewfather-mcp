@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 import asyncio
 import logging
 import os

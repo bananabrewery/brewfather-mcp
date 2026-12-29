@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 [build-system]
 requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
@@ -7,6 +8,8 @@ name = "brewfather_mcp"
 version = "0.0.2"
 description = "Experimental MCP server that connects to Brewfather API"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",

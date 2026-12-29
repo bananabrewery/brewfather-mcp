@@ -1,12 +1,55 @@
-# Brewfather MCP Server
+# Brewfather MCP · Banana Brewery edition
 
-Connect an MCP client to Brewfather to create and edit recipes, [plan brews and purchases](#planning-and-inventory-reports), manage inventory, inspect batches and sensor data, and update batch measurements.
+**Plan your next brew, price the ingredients and learn from your last batch.** Connect your AI assistant to Brewfather through the Model Context Protocol (MCP). The server does the calculations using your saved recipes, inventory and measurements.
 
-The [phase 10 review](docs/phase-10.md) covers the implemented tools, prompts, verification and limitations. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
+[Quick start](#quick-start) · [Docker](#docker-compose) · [Desktop setup](#stdio-with-a-desktop-client) · [Examples](docs/examples.md) · [All tools](docs/tools.md) · [Full comparison](CHANGELOG.md#what-this-edition-adds) · [Verification](CONTRIBUTING.md#verification)
+
+> **“I want to brew my IPA and pale ale this weekend. What do I need to buy?”**
+>
+> Suppose the IPA needs 65 g of Citra and the pale ale needs 40 g. You have 80 g. Either recipe fits on its own. Together they need 105 g, so **buy 25 g of Citra**. The [shopping list](docs/tools.md#planning-and-inventory-reports) counts shared stock once and flags uncertain matches for review.
+
+Try these questions in [read-only mode](#mcp-permissions). No stock or recipe changes are needed.
+
+| Ask your assistant | What you get |
+| --- | --- |
+| “Which recipes can I brew before my hops pass their best-before dates?” | [Recipes grouped by availability](docs/tools.md#planning-and-inventory-reports), dated lots and any stock that needs checking. |
+| “Scale my IPA to 15 L. Will I need a whole pack of yeast?” | [A preview of the new quantities](docs/tools.md#recipe-analysis) with fractional packs flagged for review. |
+| “What does my house lager cost per liter at current inventory prices?” | [Ingredient costs](docs/tools.md#recipe-analysis) by addition and category. If prices are missing, you see the known subtotal and the gaps. |
+| “Has gravity stayed within 0.001 SG for 48 hours?” | [A separate answer for each sensor](docs/tools.md#fermentation-analysis), including gaps, stale readings and conflicting samples. |
+| “Do I keep missing my efficiency target?” | [Monthly or yearly results](docs/tools.md#brewing-history) with sample counts, signed differences and absolute deviations. |
+
+## Why choose this edition?
+
+Banana Brewery independently maintains this [fork of Brewfather’s MCP server](https://github.com/brewfather/brewfather-mcp). It keeps all 22 upstream tool names and adds **30 tools and four prompts**. Both projects support stdio and HTTP/SSE.
+
+| Capability | Brewfather fork | Banana Brewery |
+| --- | --- | --- |
+| MCP catalog | 22 tools, 1 prompt | **31 read-only tools**, 46 in the default mode, 52 in full mode, 5 prompts |
+| Inventory | Browse stock, see a summary and set quantities | Check recipes against stock, combine shopping lists, value stock, review dates and apply signed adjustments |
+| Recipes | List and inspect recipes | Compare, diagnose, scale, cost, suggest substitutions, create, copy and edit |
+| Batches | Track brew day, update measurements and summarize readings | Filter raw readings, assess stability by device, compare batches and track performance over time |
+| Permissions | Brewfather API key scopes | API scopes plus a local permission ceiling and two-step deletion in full mode |
+| Running the server | Python with uv or uvx | Python with uv or a [Docker Compose setup](#docker-compose) bound to localhost |
+
+**44 API calls down to 4 for a 40-item inventory.** With 10 items in each of four categories, the [original summary](https://github.com/brewfather/brewfather-mcp/blob/cc9188a471ba300d29a28917b5885cbad6940a4a/src/brewfather_mcp/inventory.py) makes 4 list requests plus 40 detail requests. This edition requests the fields it needs on each page. The [same example takes 4 requests](docs/performance.md#inventory-requests) with an empty cache.
+
+**Tested on macOS and Linux.** CI requires 100% statement and branch coverage under `src/`. You can [run the suite](CONTRIBUTING.md#verification) without a Brewfather account.
+
+[See every addition and the comparison baseline](CHANGELOG.md#what-this-edition-adds) or [start with read-only access](#configure-brewfather).
 
 ## Quick start
 
-Choose one mode. Run all shell commands from the repository root in a macOS or Linux terminal.
+> [!WARNING]
+> **Use this MCP server at your own risk.** An AI assistant can change or delete real Brewfather data if you grant it access. Start with [`readonly`](#mcp-permissions), back up your data before enabling writes and review each proposed change. See the [disclaimer](#disclaimer).
+
+You need a Brewfather account with API access and an MCP client. For a fresh install, clone this repository in a macOS or Linux terminal. Run the remaining commands from its root.
+
+```bash
+git clone https://github.com/bananabrewery/brewfather-mcp.git
+cd brewfather-mcp
+```
+
+**Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its SSE address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
 | Use case | Requirements | Client connection |
 | --- | --- | --- |
@@ -30,10 +73,10 @@ Complete these steps once for local HTTP, Docker Compose or stdio.
    ```dotenv
    BREWFATHER_API_USER_ID=your-api-user-id
    BREWFATHER_API_KEY=your-api-key
-   BREWFATHER_MCP_MODE=readwrite
+   BREWFATHER_MCP_MODE=readonly
    ```
 
-Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
+This example starts with read access. The supplied `.env.example` and the server default to `readwrite`, so **change the mode to `readonly`** if you only want analysis. Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
 > **Keep HTTP access local.** The SSE endpoint has no client authentication. Any connected client can use the permissions granted to the configured Brewfather key. The commands below restrict access to the host machine.
 
@@ -45,7 +88,7 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 | --- | ---: | --- |
 | `readonly` | 31 | Read tools only. Use this for analysis. |
 | `readwrite` (default) | 46 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
-| `full` | 52 | Adds six [two-step deletion tools](#deleting-a-record). |
+| `full` | 52 | Adds six [two-step deletion tools](docs/tools.md#deleting-a-record). |
 
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
@@ -62,7 +105,7 @@ Existing `.env` files work unchanged. The defaults below apply to stdio and SSE.
 
 Use whole numbers. Invalid settings prevent startup. Keep at least 8 attempts for the default inventory summary with four full categories, plus headroom for retries. Copying, appending and confirming deletion can each require two requests.
 
-Changes made in the Brewfather app or a different process may take up to the configured interval to appear. If you frequently edit in the app while using the MCP, consider a shorter interval or 0. See [HTTP limits](#http-limits) for cache exclusions and quota behavior.
+Changes made in the Brewfather app or a different process may take up to the configured interval to appear. If you frequently edit in the app while using the MCP, consider a shorter interval or 0. See [HTTP limits](docs/architecture.md#http-limits) for cache exclusions and quota behavior.
 
 ### Local HTTP with uv
 
@@ -146,311 +189,17 @@ For Claude Desktop on macOS, merge the `brewfather` entry into `mcpServers` in `
 
 Restart the desktop client after saving. Other stdio clients can use the same executable and arguments.
 
-## MCP reference
+## Documentation
 
-The server exposes up to 52 tools and five [brewing assistant prompts](#brewing-assistant-prompts). The server rejects unknown top-level arguments on all tools, including misspelled filters. Nested Brewfather fields inside recipe and inventory writes remain extensible.
-
-### Read tools
-
-| Purpose | Tools |
+| I want to… | Start here |
 | --- | --- |
-| [Recipe planning](#planning-and-inventory-reports) | `check_recipe_inventory`, `find_brewable_recipes`, `generate_shopping_list` |
-| [Inventory reports](#planning-and-inventory-reports) | `inventory_expiration_report`, `inventory_valuation` |
-| Inventory overview | `list_inventory_categories`, `inventory_summary` |
-| Fermentables | `list_fermentables`, `get_fermentable_detail(identifier)` |
-| Hops | `list_hops`, `get_hop_detail(identifier)` |
-| Yeasts | `list_yeasts`, `get_yeast_detail(identifier)` |
-| Miscellaneous supplies | `list_misc_items`, `get_misc_detail(item_id)` |
-| [Recipe analysis](#recipe-analysis) | `analyze_recipe`, `compare_recipes`, `scale_recipe`, `estimate_recipe_cost`, `suggest_ingredient_substitutions` |
-| [Fermentation analysis](#fermentation-analysis) | `analyze_fermentation` |
-| [Brewing history](#brewing-history) | `analyze_brewing_history`, `compare_batches` |
-| Recipes | `list_recipes`, `get_recipe_detail(recipe_id)` |
-| Batches | `list_batches`, `get_batch_detail(batch_id)` |
-| Brewing progress | `get_batch_brewtracker(batch_id)` |
-| Sensor readings | `get_batch_readings(batch_id)`, `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
-
-### Planning and inventory reports
-
-All five tools work in `readonly` mode. They only read data. They never reserve stock, deduct ingredients or place orders. The recipe tools require `recipes.read` and `inventory.read`. The two reports only require `inventory.read`. Each tool returns structured MCP data and the same JSON as text. Decimal quantities and prices are strings.
-
-Use IDs from `list_recipes` in place of `ipa` and `pale`.
-
-| Tool | Example arguments | Result |
-| --- | --- | --- |
-| `find_brewable_recipes` | `{"limit":50}` | Checks each recipe independently. Returns `brewable`, `short` and `needs_review` groups. |
-| `check_recipe_inventory` | `{"recipe_id":"ipa","batches":2}` | Compares 1–100 batches at the saved recipe size. Defaults to one. Each requirement shows `required`, `available`, `to_buy` and `unit`. |
-| `generate_shopping_list` | `{"recipe_ids":["ipa","pale","ipa"]}` | Combines 1–100 recipe IDs and lists shortages with a `by_recipe` breakdown. Repeat an ID for each extra batch. |
-| `inventory_expiration_report` | `{"category":"hops","days":30,"as_of":"2026-12-29"}` | Lists stock past its best-before date and through the inclusive cutoff, oldest first. Defaults to today on the server and 30 days. Use 0–3650 days. |
-| `inventory_valuation` | `{"category":"fermentables"}` | Shows the known value by category and any unpriced items. |
-
-**Choosing a recipe.** Search scans 50 recipes by default, up to 100 per call. Pass `next_start_after` as `start_after` to continue. A full page can be followed by an empty one. Two recipes can each be brewable using the same stock. Check the combined shopping list before planning both.
-
-**Reading a stock check.** `brewable` is `true` for sufficient recorded stock, `false` for a known shortage and `null` if review is the only issue. Always inspect `review`, even when a shortage is known. Ambiguous lots, conflicting IDs, incompatible units, unknown quantities and empty recipes need review. A past best-before date also triggers review. That stock still counts in the calculation. Missing dates do not establish freshness.
-
-**Buying ingredients.** The server adds up all additions and batches, then subtracts the stock for each matched item once. For example, two IPAs using 65 g of Citra each and a pale ale using 40 g need 170 g. With 50 g on hand, buy 120 g before rounding to pack sizes. A negative balance counts as zero usable stock. An ingredient absent from the recorded inventory has `item_id: null` and its full requirement appears on the list if the unit and amount are known. An existing item with unknown stock goes to `review`. If `complete` is `false`, resolve the flagged items before buying. See [matching rules and conversions](docs/phase-10.md#ingredient-matching).
-
-**Reading the reports.** Both cover only positive balances. Omit `category` for all stock or choose `fermentables`, `hops`, `yeasts` or `miscs`. The [best-before date](https://docs.brewfather.app/inventory/hops) may be unavailable from the API. Missing or invalid dates appear in `unknown_dates`. Numeric inventory timestamps use UTC in reports and details. ISO dates keep their recorded calendar day. `later_count` covers dates beyond the window. Valuation multiplies each quantity by [`costPerAmount`](https://docs.brewfather.app/api/types) in the item's unit. It assumes one currency and leaves `currency` unset (`null`). An explicit zero price is valid. Missing or invalid costs and missing units leave `total_value` at `null`. Use `known_value` for the priced portion.
-
-**Request budget.** Checks and shopping lists fetch each distinct recipe once. Search reads ingredients directly from recipe list pages. Planning scans all [inventory pages](https://docs.brewfather.app/api) in the categories used, including zero and negative balances. Each full page of 50 requires another request to establish the end. Large plans can exceed the [default 20 attempts](#optional-cache-and-request-settings). A failed scan returns an error. When combining recipes, keep them in one call so that shared stock is only deducted once.
-
-### Recipe analysis
-
-These five tools work in `readonly` mode and require `recipes.read`. Substitutions and inventory pricing also need `inventory.read`. Use IDs from `list_recipes`. All results include structured MCP data and JSON text. Decimal amounts and prices are strings.
-
-| Tool | Example arguments | Result |
-| --- | --- | --- |
-| `analyze_recipe` | `{"recipe_id":"ipa"}` | Metrics, indexed additions and potential issues, including discrepancies with any saved style ranges. |
-| `compare_recipes` | `{"recipe_id":"ipa","other_recipe_id":"ipa-v2"}` | Compares recorded batch sizes, metrics and ingredients. Deltas are the second value minus the first. |
-| `scale_recipe` | `{"recipe_id":"ipa","target_batch_size_l":15}` | Previews proportional amounts for a target volume of at least 0.5 L. Preserves timings and temperatures. |
-| `estimate_recipe_cost` | `{"recipe_id":"ipa","price_source":"inventory"}` | Ingredient costs per addition, category and liter. Defaults to saved `recipe` prices. |
-| `suggest_ingredient_substitutions` | `{"recipe_id":"ipa","category":"hops","ingredient_index":0,"candidate_names":["Cascade"]}` | Searches positive stock for other lots, listed substitutes and optional named candidates. |
-
-Start with `analyze_recipe` to find the zero-based index **within each category**. For example, the first boil addition and a dry hop of the same variety may have different indexes. Substitutions cover one addition at a time. Review flavor, potency and availability for the rest of the recipe. No tool saves a scaled recipe, replaces an ingredient or deducts inventory.
-
-Scaling 20 L to 15 L turns 40 g into 30 g. A fractional pack is flagged for review. Equipment losses, yeast requirements and hop utilization may change. The preview does not recalculate IBU. For costs, `known_cost` covers priced lines only. Missing or ambiguous prices leave `total_cost` and `cost_per_liter` at `null`. See [calculation details](docs/phase-10.md#recipe-analysis).
-
-### Fermentation analysis
-
-Use `analyze_fermentation` with `batches.read` in any mode. Get the batch ID from `list_batches`. The tool reads the sensor history and the batch reference values. It returns one stream per source with gravity, temperature and pH trends, apparent attenuation, differences from target FG, stability and alerts.
-
-```json
-{"batch_id":"batch-1","window_hours":48,"max_gap_hours":12,"sg_tolerance":0.001}
-```
-
-The example shows the defaults. Use the optional [reading filters](#batch-readings) `device_id`, `reading_type`, `start_time` and `end_time`. For historical analysis, set `end_time` to the desired reference time, such as `2026-12-29T12:00:00Z`. The default is now. No matches produce an empty `streams` list.
-
-In `get_batch_detail`, an OG, FG or ABV value labeled `(target)` is an estimate displayed when a measurement is missing. ABV, attenuation and efficiency differences are in percentage points (`pp`). The signed `sg_above_target` is the latest valid SG minus the target FG. Check `target_fg_source` to see which field supplied the target. Missing measured OG leaves apparent attenuation unknown.
-
-Read `stability.stable` together with `stability.reason`. A value of `true` means the SG range stayed within tolerance over the window. A value of `false` means the range exceeded tolerance. A value of `null` means there is insufficient reliable evidence. Stable readings alone cannot confirm that fermentation is complete. See [window rules and anomaly thresholds](docs/phase-10.md#fermentation-analysis).
-
-### Brewing history
-
-Both tools require [`batches.read`](https://docs.brewfather.app/api#batches) and work in all modes. Use IDs from `list_batches`. Results are available as structured MCP data and JSON text.
-
-| Tool | Example arguments | Result |
-| --- | --- | --- |
-| `analyze_brewing_history` | `{"recipe_id":"ipa","start_date":"2025-01-01","end_date":"2025-12-31","group_by":"month","include_archived":false}` | Overall and chronological statistics, exclusions and the five most recent dated batches. |
-| `compare_batches` | `{"batch_id":"batch-1","other_batch_id":"batch-2"}` | Measurements, targets, their sources and deviations for two distinct batches in any status. `measured_change` is the second measurement minus the first. |
-
-Start with `{}` for annual statistics across completed batches with measurements. Set `group_by` to `month`, `year` or `none`. Use `include_archived: true` to also consider archived batches. Date bounds apply to the brew day in UTC and include both endpoints. Without bounds, undated batches contribute only to the overall figures. Recipe filtering uses the recorded ID. A matching name alone cannot identify a recipe.
-
-Each metric reports its own `measured_count` and `paired_count`. A missing target still allows a measurement into the average. Only complete pairs contribute to deviations. For example, efficiencies of 70% and 74% against a 72% target yield a mean signed deviation of zero and a mean absolute deviation of two percentage points. Missing evidence yields `null`. Volume totals cover measured liters only.
-
-The server reads selected fields in pages of 50. Date and recipe filters apply locally. A request failure or exhausted [budget](#optional-cache-and-request-settings) stops the report. See the [history rules](docs/phase-10.md#brewing-history) for units, exclusions and cache behavior.
-
-### Brewing assistant prompts
-
-Open the prompt picker in an MCP client that supports prompts, or use `prompts/list` and `prompts/get`. Prompt arguments are strings. Replace the example IDs with your own. The client follows the instructions and can request the named read tools. Rendering a prompt makes no Brewfather requests. Use `readonly` to enforce read access at the server.
-
-| Prompt | Example arguments | Guidance |
-| --- | --- | --- |
-| `suggest_beer_styles` | `{}` | Suggest BJCP styles from available ingredients and explain what is missing. |
-| `recommend_next_brew` | `{}` | Rank up to three saved recipes by stock, shortages and best-before dates. |
-| `plan_brew_day` | `{"recipe_id":"ipa","batches":"2"}` | Prepare a timed checklist per batch, a combined shopping list and possible substitutions. The optional count defaults to one and accepts 1–100. |
-| `review_brewing_performance` | `{"recipe_id":"ipa"}` | Review monthly deviations and suggest a measurable experiment. Omit the recipe ID for a general review. |
-| `review_fermentation` | `{"batch_id":"batch-1"}` | Interpret each sensor independently and identify readings that need checking. |
-
-The first prompt uses `inventory.read`. Choosing or planning a recipe also needs `recipes.read`. The two review prompts use `batches.read`. Recommendations depend on your client and the available records. Check unknown stock and unresolved matches before buying. Any changes require a separate request and explicit approval.
-
-### Filtering and pagination
-
-The four ingredient lists, `list_recipes` and `list_batches` accept these options. Without field selection the tools keep their formatted text output.
-
-| Option | Behavior |
-| --- | --- |
-| `limit`, `start_after` | Return up to 100 matches by default, fetching up to 50 records per request. Pass the last returned ID with the same filters and ordering to continue. |
-| `order_by`, `order_by_direction` | Choose a field and `asc` or `desc`. Brewfather defaults to `_id` ascending. Positive and negative stock filters can override the sort order. |
-| `include` | Request extra fields as a list or comma-separated names. Nested names such as `recipe.mash` are supported. Returns JSON with the default fields and selected data. |
-| `complete` | Set to `true` for full records as JSON. Use a small limit for large records. Mutually exclusive with `include`. |
-
-Use the exact resource ID, without URL paths or query parameters. IDs accept letters A–Z and a–z, digits, underscores and hyphens. When a list page contains a missing or repeated ID, the server stops with an error to avoid silently returning duplicates.
-
-The six ingredient, recipe and batch detail tools also accept `include` for a JSON response with selected fields. Omit it for the regular formatted detail.
-
-- `list_batches` accepts `status`. Valid values are `Planning`, `Brewing`, `Fermenting`, `Conditioning`, `Completed` and `Archived`.
-- Ingredient lists default to positive stock. Use `inventory_exists=false` for all recorded items, `inventory_negative=true` for negative stock or `inventory_zero=true` for exact zero. The zero filter scans pages locally until enough matches are found or the list ends. Missing stock is excluded.
-- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It fetches up to four categories concurrently, one page at a time per category. It flags categories that failed or reached the limit. Authentication, rate-limit and request-budget errors stop the summary. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
-
-Example MCP arguments for `list_batches` to get the five most recent fermenting batches with their fermentation profiles.
-
-```json
-{
-  "status": "Fermenting",
-  "order_by": "brewDate",
-  "order_by_direction": "desc",
-  "limit": 5,
-  "include": ["recipe.fermentation"]
-}
-```
-
-### Batch readings
-
-`get_batch_readings` returns all matching readings as JSON, including device-specific fields. `get_batch_readings_summary` summarizes the latest ten by default. Both tools accept the following optional filters. Brewfather sends the full history in one request. The MCP applies the filters locally, then returns the latest `limit` matches in chronological order.
-
-- `start_time` and `end_time` are inclusive Unix milliseconds or ISO 8601 timestamps with a timezone.
-- `device_id` matches either `deviceId` or `id`. `reading_type` matches the source field `type`.
-- Summary trends require at least three distinct timestamps from a single identifiable device or manual source. Each metric needs at least two valid samples. The conflict check includes every reading tied at the first displayed timestamp, even if the limit hides one of them. Blank device identifiers are ignored. If the summary includes multiple devices, narrow the filters first.
-- Summary trends only compare the first and last valid values. A change of up to 0.002 SG or 0.5 °C in either direction is labeled stable. Use [fermentation analysis](#fermentation-analysis) for time windows, gaps and variation across all samples.
-- For a single latest reading, use `get_batch_last_reading` to avoid downloading the history.
-
-Example arguments for `get_batch_readings` or `get_batch_readings_summary`.
-
-```json
-{
-  "batch_id": "your-batch-id",
-  "start_time": "2026-01-01T00:00:00Z",
-  "reading_type": "iSpindel",
-  "limit": 25
-}
-```
-
-### HTTP limits
-
-The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/api#rate-limit) per running MCP process. Other processes sharing a key consume the same upstream allowance. On HTTP 429 the server honors `Retry-After` across sessions (60 seconds if missing or invalid). It retries a GET once for waits of up to five seconds. Longer waits are reported to the client. Writes are never automatically retried.
-
-A single tool call has a [separate request budget](#optional-cache-and-request-settings). If it runs out, the tool reports an error instead of returning a truncated result. Reduce `limit`, use `start_after`, narrow the filters or increase the budget. A zero-stock search can scan many pages even with a small limit.
-
-Identical reads share work while in progress, even with a zero cache lifetime. Only complete, validated results are stored. Cache hits and callers waiting on the same request consume no additional HTTP allowance. Sessions using one server share its in-memory cache, with at most 128 entries and 8 MiB of JSON payloads. A write attempt or a 401/403 response invalidates stored reads.
-
-Sensor readings, tracker data, deletion previews and rechecks, and source reads for copying or appending always go to Brewfather. Local debug capture also bypasses the cache.
-
-### Write tools
-
-These calls change data in Brewfather. Check the target ID and values before approving a write. Use the documented argument names. Unknown top-level tool arguments are rejected. Send JSON booleans for `confirm` and `replace_ingredients`. Use JSON `null` to clear measurements. A quoted `"null"` is rejected.
-
-#### Recipes
-
-`create_recipe` accepts a `recipe` object with a name and optional [Brewfather recipe fields](https://docs.brewfather.app/api/types#recipe-object). It returns the new ID as JSON. For an independent copy, also supply `source_recipe_id`. The provided top-level fields override the source. Brewfather assigns new identifiers and manages version history.
-
-```json
-{
-  "recipe": {
-    "name": "House Pale Ale",
-    "type": "All Grain",
-    "batchSize": 20,
-    "boilTime": 60,
-    "efficiency": 72
-  }
-}
-```
-
-`update_recipe` edits the working recipe. Omitted fields stay unchanged. Use `changes` for top-level values. To clear an optional field such as the author, send `{"recipe_id":"your-recipe-id","changes":{"author":null}}`. Brewfather replaces nested objects and arrays in full. Supply complete nested objects when editing them.
-
-To **add** ingredients, use `append_ingredients`. This example adds 30 g of Citra for three days while preserving existing hops.
-
-```json
-{
-  "recipe_id": "your-recipe-id",
-  "append_ingredients": {
-    "hops": [
-      {"name": "Citra", "type": "Pellet", "alpha": 12, "amount": 30, "use": "Dry Hop", "time": 3, "timeUnit": "days"}
-    ]
-  }
-}
-```
-
-The MCP reads the current recipe and writes the combined lists. Avoid simultaneous edits in the app or another server during this operation. To **replace or clear** any of `fermentables`, `hops`, `yeasts` or `miscs`, pass the whole list in `changes` and set `replace_ingredients` to `true`. An empty list removes all entries in that category. Each category can be appended to or replaced in a single call, never both.
-
-#### Ingredients and stock
-
-| Ingredient | Create | Edit fields | Change stock | Stock unit |
-| --- | --- | --- | --- | --- |
-| Fermentable | `create_fermentable` | `update_fermentable` | `update_fermentable_inventory` | kg |
-| Hop | `create_hop` | `update_hop` | `update_hop_inventory` | g |
-| Yeast | `create_yeast` | `update_yeast` | `update_yeast_inventory` | Check the item's unit |
-| Miscellaneous | `create_misc` | `update_misc` | `update_misc_inventory` | Check the item's unit |
-
-Create tools take an `item` object and return the new ID. Edit tools take `item_id` and `changes`. Send Brewfather field names and numbers without unit suffixes. Root fields starting with `_` and server timestamps are excluded from writes.
-
-Example arguments for `create_hop` and then `update_hop`, using the ID from the first call.
-
-```json
-{"item":{"name":"Cascade","type":"Pellet","alpha":5.5,"origin":"US","inventory":100}}
-```
-
-```json
-{"item_id":"your-hop-id","changes":{"alpha":5.8,"year":2026,"inventory_adjust":50}}
-```
-
-For stock-only tools, supply exactly one of `inventory_amount` (new absolute level, including zero) or `inventory_adjust` (signed change). For example, `update_hop_inventory` with `{"item_id":"your-hop-id","inventory_adjust":-35}` deducts 35 g. In a combined edit, use `changes.inventory` for the absolute level or `changes.inventory_adjust` for the adjustment.
-
-If a write times out or returns an unexpected success response, check Brewfather before repeating it. Repeating a creation, append or stock adjustment can apply the change twice.
-
-#### Batches
-
-For `update_batch`, supply `batch_id` and only fields you want to change. **An explicit JSON `null` clears that measurement.** Omitted fields are left unchanged. For example, `{"batch_id":"your-batch-id","measuredFg":null}` removes the final gravity measurement. Status cannot be cleared.
-
-| Fields | Accepted values |
-| --- | --- |
-| `status` | Same six states as `list_batches` |
-| `measuredMashPh` | 0–14 |
-| `measuredFirstWortGravity`, `measuredPreBoilGravity`, `measuredPostBoilGravity`, `measuredOg`, `measuredFg` | 0.1–1.9 SG |
-| `measuredBoilSize`, `measuredKettleSize`, `measuredFermenterTopUp`, `measuredBatchSize`, `measuredBottlingSize` | Liters, zero or greater |
-| `carbonationTemp` | −50 to 100 °C |
-
-### Deleting a record
-
-Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BREWFATHER_MCP_MODE=full` in `.env`, restart the server and reconnect. Grant the relevant [Brewfather scopes](https://docs.brewfather.app/api#scopes). A write scope alone cannot delete records. The server needs read access to preview and recheck the target.
-
-| Tools | ID argument | Required scopes |
-| --- | --- | --- |
-| `delete_recipe` | `recipe_id` | `recipes.read` and `recipes.delete` |
-| `delete_batch` | `batch_id` | `batches.read` and `batches.delete` |
-| `delete_fermentable`, `delete_hop`, `delete_yeast`, `delete_misc` | `item_id` | `inventory.read` and `inventory.delete` |
-
-**Require manual approval in your MCP client for every confirmation call.** The server checks that the same session obtained a preview. It cannot verify who approved the second call. Delete tools remove an entire record. To mark an ingredient as out of stock, set `inventory_amount` to zero instead.
-
-1. Call the tool with the ID alone. For example, preview a recipe with `delete_recipe` and `{"recipe_id":"your-recipe-id"}`. The result includes `status: confirmation_required`, a preview and a single-use token. Nothing has been deleted.
-2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token and cancels an older confirmation still waiting for its recheck. A DELETE already sent cannot be recalled. Disconnecting or waiting five minutes also invalidates it.
-3. Only after explicit user approval, call the same tool in the same MCP session with the same ID and the returned token.
-
-```json
-{
-  "recipe_id": "your-recipe-id",
-  "confirm": true,
-  "confirmation_token": "token-from-the-preview"
-}
-```
-
-The server reads the record again and cancels if it changed. The comparison ignores JSON object key order and distinguishes booleans from numbers, including inside nested lists. The recheck and deletion are separate API requests, so avoid concurrent edits. A valid confirmation consumes the token even if the request fails. The MCP never automatically retries a DELETE. If the outcome is uncertain, check Brewfather before starting again.
-
-## Development
-
-### Verification
-
-Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.
-
-```bash
-uv sync --locked
-uv run --locked ruff check
-PYTHONPATH=src uv run --locked python scripts/benchmark_phase10.py
-uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=100
-uv build --wheel
-uv audit --locked
-```
-
-CI requires 100% statement and branch coverage under `src/`. Tests check the tool counts in each permission mode against this README. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
-
-The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
-
-```bash
-docker build -t brewfather-mcp:ci .
-docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
-```
-
-The [phase 10 overview](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py tests/test_analysis.py tests/test_history.py` to exercise them with simulated Brewfather responses.
-
-See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
-
-### Local response capture
-
-To capture API responses locally, append `--debug` to the stdio command or start the local HTTP server with debug enabled.
-
-```bash
-BREWFATHER_MCP_DEBUG=1 uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
-```
-
-Each captured GET response gets its own file under `debug/`, including separate pages. These files can contain private data. For an inventory of field names, run `bash scripts/analyze_ingredient_attributes.sh` with `jq` installed. Git ignores this directory. Stop the process and start it normally to disable capture.
+| Ask my assistant about a brew | [Worked examples](docs/examples.md) and [five guided prompts](docs/tools.md#brewing-assistant-prompts) |
+| Look up an argument, permission or JSON example | [All 52 tools](docs/tools.md) |
+| Check a calculation or understand a warning | [Ingredient matching, recipe math, fermentation and history](docs/brewing-analysis.md) |
+| Understand what leaves my machine | [Architecture, API access, caching and write safeguards](docs/architecture.md) |
+| Check API usage, timing or memory | [Performance and reproducible benchmarks](docs/performance.md) |
+| Compare with the Brewfather fork | [Full list of additions and changes](CHANGELOG.md#what-this-edition-adds) |
+| Report a bug or contribute code | [Contributing and running the tests](CONTRIBUTING.md) |
 
 ## Troubleshooting
 
@@ -468,6 +217,16 @@ Each captured GET response gets its own file under `debug/`, including separate 
 | SSE rejects the Host or Origin | Connect directly via the documented loopback address. Avoid LAN addresses and custom proxy hostnames. |
 | Desktop client cannot start the process | Check both absolute paths and confirm the directory ends in `/src`. |
 
+## Disclaimer
+
+You are responsible for the permissions you grant, the actions you authorize and the backups you keep. Software bugs, API failures and mistakes by AI assistants can cause incorrect calculations, unintended inventory adjustments, or permanent changes to recipes and batches.
+
+Except where applicable law requires otherwise or a written agreement provides otherwise, this software is provided **as is, without warranties of any kind**. Banana Brewery, the maintainers and contributors accept no liability for damages arising from using or being unable to use this software, including malfunctions, downtime, and loss, corruption or deletion of data. See sections 7 and 8 of the [Apache License 2.0](LICENSE).
+
 ## License
 
-[Apache License 2.0](LICENSE)
+This edition and its modifications are distributed under the [Apache License 2.0](LICENSE).
+
+Banana Brewery modified [brewfather/brewfather-mcp](https://github.com/brewfather/brewfather-mcp), a fork of [mindsocket/brewfather-mcp](https://github.com/mindsocket/brewfather-mcp), which in turn forked [renanvieira/brewfather-mcp](https://github.com/renanvieira/brewfather-mcp). We thank all upstream contributors. This is an independently maintained community edition. No upstream endorsement is implied.
+
+See [NOTICE](NOTICE) for attribution and the [changelog](CHANGELOG.md#what-this-edition-adds) for the changes in this fork.

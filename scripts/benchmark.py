@@ -1,4 +1,4 @@
-"""Measure request counts and elapsed time with synthetic inventory pages."""
+"""Benchmark inventory requests, matching, sensors and history with synthetic data."""
 
 import asyncio
 import json

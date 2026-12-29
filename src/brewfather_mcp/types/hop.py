@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from typing import List
 
 from pydantic import BaseModel, Field, RootModel

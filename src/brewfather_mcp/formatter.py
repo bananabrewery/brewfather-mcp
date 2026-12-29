@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 """Shared recipe formatting utilities."""
 
 from brewfather_mcp.types import RecipeDetail

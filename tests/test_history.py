@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -13,7 +12,6 @@ from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 
 pytestmark = pytest.mark.anyio
-README = (Path(__file__).resolve().parents[1] / "README.md").read_text()
 HISTORY = "analyze_brewing_history"
 BATCHES = f"{BASE_URL}/batches"
 JAN_1 = 1735689600000  # 2025-01-01 UTC
@@ -286,7 +284,7 @@ async def test_history_invalid_arguments_before_http(session, respx_mock, tool, 
     assert not respx_mock.calls
 
 
-async def test_prompt_discovery_and_rendering(session, respx_mock):
+async def test_prompt_discovery_and_rendering(session, respx_mock, documented_calls):
     prompts = {p.name: p for p in (await session.list_prompts()).prompts}
     expected = {
         "suggest_beer_styles": ({}, ["BJCP"]),
@@ -309,7 +307,7 @@ async def test_prompt_discovery_and_rendering(session, respx_mock):
     }
     assert prompts.keys() == expected.keys()
     for name, (arguments, words) in expected.items():
-        assert f"`{name}`" in README
+        assert (await session.get_prompt(name, documented_calls[name])).messages
         prompt = await session.get_prompt(name, arguments)
         guide, task = prompt.messages
         assert guide.role == "assistant" and task.role == "user"

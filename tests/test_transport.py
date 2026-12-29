@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -5,6 +6,7 @@ from email.utils import formatdate
 from pathlib import Path
 
 import httpx
+import jsonschema
 import pytest
 
 from brewfather_mcp import api, server
@@ -13,14 +15,16 @@ from brewfather_mcp.transport import AccessMode, RateLimitError, retry_delay
 
 
 @pytest.mark.parametrize("mode, count", [("readonly", 31), ("readwrite", 46), ("full", 52)])
-def test_registered_tools(mode, count):
+def test_registered_tools(mode, count, documented_calls):
     # Import in a clean process so registration happens with the requested mode.
     script = """
 import asyncio
+import json
 from brewfather_mcp.server import mcp
 async def check():
-    for tool in await mcp.list_tools():
-        print(tool.name)
+    tools = {tool.name: tool.inputSchema for tool in await mcp.list_tools()}
+    prompts = [prompt.name for prompt in await mcp.list_prompts()]
+    print(json.dumps([tools, prompts]))
 asyncio.run(check())
 """
     result = subprocess.run(
@@ -28,11 +32,16 @@ asyncio.run(check())
         env={**os.environ, "PYTHONPATH": "src", "BREWFATHER_MCP_MODE": mode},
         check=True, capture_output=True, text=True, timeout=20,
     )
-    names = set(result.stdout.splitlines())
+    schemas, prompts = json.loads(result.stdout)
+    names = set(schemas)
     assert len(names) == count
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
     assert any(line.startswith(f"| `{mode}`") and f"| {count} |" in line for line in readme.splitlines())
-    assert all(f"`{name}`" in readme or f"`{name}(" in readme for name in names)
+    assert names <= documented_calls.keys()
+    if mode == "full":
+        assert documented_calls.keys() == names | set(prompts)
+        for name, schema in schemas.items():
+            jsonschema.validate(documented_calls[name], schema)
     assert server.ANALYSIS_TOOLS <= names
     assert {"inventory_summary", "check_recipe_inventory", "find_brewable_recipes",
             "generate_shopping_list", "inventory_expiration_report", "inventory_valuation"} <= names

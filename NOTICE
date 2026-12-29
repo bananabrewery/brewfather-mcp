@@ -1,0 +1,19 @@
+Brewfather MCP - Banana Brewery edition
+
+This edition is distributed under the Apache License, Version 2.0.
+See LICENSE for the full terms.
+
+Banana Brewery modified the Brewfather MCP server from
+https://github.com/brewfather/brewfather-mcp
+
+That project was forked from
+https://github.com/mindsocket/brewfather-mcp
+which was forked from
+https://github.com/renanvieira/brewfather-mcp
+
+We acknowledge the authors and contributors of all three projects.
+Changes in this edition include inventory planning, recipe and batch
+analysis, permission controls, API handling and Docker deployment.
+
+Banana Brewery maintains this fork independently. References to upstream
+projects identify the origin of the software and imply no endorsement.

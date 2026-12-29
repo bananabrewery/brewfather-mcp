@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from enum import StrEnum, auto
 from typing import Annotated
 

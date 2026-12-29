@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from typing import Any, Dict
 
 from pydantic import BaseModel, Field, RootModel, field_validator

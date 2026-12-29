@@ -11,6 +11,7 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
     uv sync --locked --no-dev --no-cache --no-install-project
 
+COPY LICENSE NOTICE ./
 COPY src/ src/
 USER 10001:10001
 EXPOSE 8765

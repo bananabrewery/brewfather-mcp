@@ -1,7 +1,9 @@
-# Only send dependency metadata and Python sources.
+# Only send dependency metadata, license notices and Python sources.
 **
 !pyproject.toml
 !uv.lock
+!LICENSE
+!NOTICE
 !src/
 src/**
 !src/**/*.py

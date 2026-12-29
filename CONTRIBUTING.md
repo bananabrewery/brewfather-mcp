@@ -1,0 +1,67 @@
+# Contributing to Brewfather MCP
+
+Bug reports, fixes, documentation and tests are welcome. Describe how to reproduce the problem, what you expected and what actually happened. Include the operating system, Python version, MCP client, transport and permission mode. Use synthetic data for examples. Remove keys, account identifiers, private notes and raw response captures.
+
+## Local setup
+
+Install [uv](https://docs.astral.sh/uv/) and clone your fork. Run the following commands in the repository root. CI uses uv 0.14.0 and Python 3.13. The lockfile pins the dependencies.
+
+```bash
+uv sync --locked
+uv run --locked brewfather-mcp --help
+uv run --locked pytest -q
+```
+
+Automated tests use dummy credentials and disable `.env` loading. You only need [Brewfather credentials](README.md#configure-brewfather) to work with a real account. Use a dedicated read-only key for manual checks.
+
+## Where to make changes
+
+| Change | Files and checks |
+| --- | --- |
+| Tool or prompt | [Server](src/brewfather_mcp/server.py), [prompts](src/brewfather_mcp/prompts.py), [tool reference](docs/tools.md) and [examples](docs/examples.md) |
+| API fields and validation | [Client](src/brewfather_mcp/api.py), [models](src/brewfather_mcp/types/), [queries](src/brewfather_mcp/queries.py) and [write schemas](src/brewfather_mcp/writes.py) |
+| Calculations | [Brewing analysis](docs/brewing-analysis.md), [planning tests](tests/test_inventory_tools.py), [analysis tests](tests/test_analysis.py) and [history tests](tests/test_history.py) |
+| Permissions, network or caching | [Architecture](docs/architecture.md), [transport tests](tests/test_transport.py), [cache tests](tests/test_cache.py) and [deletion tests](tests/test_deletions.py) |
+
+Add a regression test for each fix. Exercise valid and rejected inputs, missing values and permission failures. For writes, verify the exact HTTP payload and check that invalid calls send no requests. Use mocked HTTP. On MCP SDK upgrades, check the tool manager integration and argument handling before and after SDK conversion.
+
+## Verification
+
+Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.
+
+```bash
+uv sync --locked
+uv run --locked ruff check
+PYTHONPATH=src uv run --locked python scripts/benchmark.py
+uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=100
+uv build --wheel
+uv audit --locked
+```
+
+CI requires 100% statement and branch coverage under `src/`. Tests check the tool counts in each permission mode against the README and validate the JSON examples in the tool reference. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
+
+The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
+
+```bash
+docker build -t brewfather-mcp:ci .
+docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
+```
+
+The [CI workflow](.github/workflows/python-app.yml) also runs `bash -n scripts/analyze_ingredient_attributes.sh` and `docker compose config --quiet`. Compose needs a local `.env` file. Use `cp -n .env.example .env` to create one without replacing an existing configuration. The [performance guide](docs/performance.md) explains the benchmark output.
+
+## Local response capture
+
+To capture API responses locally, append `--debug` to the [stdio command](README.md#stdio-with-a-desktop-client) or start the local HTTP server with debug enabled.
+
+```bash
+BREWFATHER_MCP_DEBUG=1 uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
+```
+
+Each captured GET response gets its own file under `debug/`, including separate pages. These files can contain private data. For an inventory of field names, run `bash scripts/analyze_ingredient_attributes.sh` with `jq` installed. Git ignores this directory. Stop the process and start it normally to disable capture.
+
+## Pull requests and releases
+
+- Keep changes focused. Explain the behavior change and list the checks you ran. Update the [changelog](CHANGELOG.md) for user-visible changes.
+- If the tool catalog changes, update the reference examples, [mode counts](README.md#mcp-permissions) and [SSE smoke test](scripts/smoke_sse.py). Keep examples safe to validate without calling Brewfather.
+- Before a release, check the version in `pyproject.toml`, the lockfile and the changelog. Verify hosted CI on the intended revision and review open issues, pull requests and dependency alerts.
+- For manual validation, compare a saved recipe and stock quantities with the app, check optional prices and dates, and inspect a known sensor stream. Reconnect clients after deployment and [check the connection](README.md#check-the-connection). Keep production smoke tests read-only.

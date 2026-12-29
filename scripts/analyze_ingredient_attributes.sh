@@ -1,4 +1,5 @@
 #!/bin/bash
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 # Run from the repository root after capturing responses locally.
 set -euo pipefail
 shopt -s nullglob

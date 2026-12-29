@@ -1,0 +1,59 @@
+# Architecture and operational limits
+
+[Setup](../README.md#quick-start) · [API coverage](#api-coverage) · [Permissions](#permissions-and-privacy) · [HTTP limits](#http-limits) · [Write safeguards](#write-safeguards)
+
+## What happens during a tool call
+
+1. An MCP client starts the [stdio process](../src/brewfather_mcp/main.py) or connects to the local [SSE runner](../src/http_runner.py). Both use the same [FastMCP server](../src/brewfather_mcp/server.py).
+2. The server registers tools for the configured mode, checks argument names and validates inputs. Each call gets its own request budget.
+3. The [API client](../src/brewfather_mcp/api.py) chooses the fields and pages to request. The [transport](../src/brewfather_mcp/transport.py) checks HTTP permissions and limits, reuses connections within the session and sends requests to Brewfather over HTTPS.
+4. Pydantic models validate responses. Planning, recipe analysis, fermentation and history run locally. Thirteen read tools return structured data alongside JSON text. The [reference](tools.md) covers the text and JSON alternatives.
+
+[Prompts](tools.md#brewing-assistant-prompts) render locally. The MCP client decides which tools to invoke and what context to send to its model provider. A prompt alone makes no Brewfather requests. Treat ingredient names and notes as data, and review the client's privacy settings before sharing brewery records.
+
+## API coverage
+
+The server implements 32 method and path combinations from the [Brewfather v2 API](https://docs.brewfather.app/api). Multiple MCP tools can use the same endpoint. For example, planning uses recipe and inventory reads. Calculating a shopping list does not reserve stock.
+
+| Resource | GET | POST | PATCH | DELETE |
+| --- | --- | --- | --- | --- |
+| Batches | List, detail, tracker, readings, latest reading | — | Status and measured values | One ID |
+| Recipes | List and detail | Create or copy | Top-level changes and ingredient lists | One ID |
+| Inventory | List and detail for each of four categories | Create in each category | Fields, absolute stock or adjustment | One ID per category |
+| Total | 15 | 5 | 6 | 6 |
+
+The [query models](../src/brewfather_mcp/queries.py) encode cursor, field and sort parameters together. A page contains up to 50 records. The client checks every ID for duplicates, including on the last page. A scan that needs every record requests another page after each full page. Zero-stock filtering happens locally. The [tool reference](tools.md#filtering-and-pagination) explains limits and continuation.
+
+## Permissions and privacy
+
+- The [local mode](../README.md#mcp-permissions) controls both the tool catalog and the HTTP methods the transport accepts. Brewfather also checks the API key scopes. Every client of the same process uses the same credentials.
+- Keep SSE on a trusted local machine. The HTTP service has no client authentication. The runner defaults to loopback and keeps SDK Host and Origin checks enabled. [Docker Compose](../docker-compose.yaml) publishes the port on loopback and runs the container without root privileges or Linux capabilities.
+- Access logs are disabled for the SSE runner. Tool validation errors omit raw inputs. [Debug capture](../CONTRIBUTING.md#local-response-capture) can store private responses on disk. Keep it off during routine use.
+- State lives in memory. Restarting clears the cache, rate counters and pending confirmations. The upstream allowance still applies to the API key.
+
+## HTTP limits
+
+The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/api#rate-limit) per running MCP process. Other processes sharing a key consume the same upstream allowance. On HTTP 429 the server honors `Retry-After` across sessions (60 seconds if missing or invalid). It retries a GET once for waits of up to five seconds. Longer waits are reported to the client. Writes are never automatically retried.
+
+A single tool call has a [separate request budget](../README.md#optional-cache-and-request-settings). If it runs out, the tool reports an error instead of returning a truncated result. Reduce `limit`, use `start_after`, choose filters handled by Brewfather or increase the budget. A zero-stock search can scan many pages even with a small limit.
+
+Identical reads share work while in progress, even with a zero cache lifetime. Only complete, validated results are stored. Cache hits and callers waiting on the same request consume no additional HTTP allowance. Sessions using one server share its in-memory cache, with at most 128 entries and 8 MiB of JSON payloads. A write attempt or a 401/403 response invalidates stored reads.
+
+Sensor readings, tracker data, deletion previews and rechecks, and source reads for copying or appending always go to Brewfather. Local debug capture also bypasses the cache.
+
+### Cache and concurrency
+
+- `BrewfatherClient` separates ordinary reads from live sensors and pre-write snapshots. List keys distinguish resource, response model, pagination, sorting, field projection and local zero-stock filtering. Results are published only after the entire scan and validation succeed. Detail records with a conflicting ID are rejected.
+- [`ReadCache`](../src/brewfather_mcp/cache.py) keeps immutable JSON per client, using a monotonic clock and least-recently-used eviction. Each caller parses a private result. The byte limit covers stored payloads. In-flight data and Python object overhead are additional. Expired entries cannot be served and are removed on lookup, eviction or invalidation.
+- Concurrent callers share the first caller's read. A cancelled waiter leaves the owner running. If the owner is cancelled or runs out of its tool budget, a waiter can take over using its own session. Other failures reach waiting callers without being cached.
+- `BrewfatherTransport` counts actual HTTP attempts. Child tasks share a per-call counter. Separate tool invocations have independent budgets and share the rolling hourly allowance. Only the caller that sends the request spends its budget. Direct Python integrations can use `with client.transport.tool_call():` to establish the same scope.
+- Writes detach outstanding reads and clear the whole cache before dispatch and again on completion, including timeouts. Readers already in progress may still receive older data, but cannot repopulate the cache after invalidation. Observed 401 and 403 responses clear the cache as well.
+- External changes and key revocation do not send invalidation events to this process. Until a fresh request detects a change or an entry expires, cached data can still be returned. Keep the service local. A zero lifetime disables stored reuse. See [configuration](../README.md#optional-cache-and-request-settings).
+
+## Write safeguards
+
+- [Write schemas](../src/brewfather_mcp/writes.py) omit protected metadata and enforce known field types. Explicit JSON `null` clears a batch measurement. Omitting it preserves the value. The string `"null"` is rejected for these arguments.
+- Recipe appends fetch the current lists and preserve existing entries. Recipe edits are serialized within one process. Another client or the Brewfather app can still change a record between a read and a write. Brewfather can ignore unsupported nested fields, so verify important edits with a fresh read.
+- [Deletion](../src/brewfather_mcp/deletions.py) binds one preview to one session, resource and record snapshot. A newer preview supersedes the older one. Confirmation consumes the token before the recheck. An expired token or a changed record stops the operation. The check and the DELETE are separate requests, and a DELETE already sent cannot be recalled.
+- A token establishes session continuity. The MCP client must obtain the user's approval. Follow the [confirmation workflow](tools.md#deleting-a-record).
+- Timeouts and unexpected success responses can leave the outcome uncertain. Check the record in Brewfather before repeating any write, especially an append, a creation or a signed stock change.

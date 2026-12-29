@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 

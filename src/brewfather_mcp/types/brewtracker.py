@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 """Brewtracker and readings type definitions based on actual API responses."""
 
 from typing import List, Optional

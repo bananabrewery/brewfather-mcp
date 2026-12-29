@@ -1,3 +1,4 @@
+# Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 """Request summary fields with each inventory page, avoiding per-item GETs."""
 
 from .api import BrewfatherClient, ListQueryParams
