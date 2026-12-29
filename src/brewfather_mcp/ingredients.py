@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .types.inventory import InventoryCategory
 from .types.recipe import RecipeDetail
@@ -29,6 +29,34 @@ class Ingredient(BaseModel):
     unit: str | None = None
     amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
     inventory: Decimal | None = Field(default=None, allow_inf_nan=False)
+
+
+class StockItem(Ingredient):
+    id: str = Field(alias="_id", min_length=1)
+    best_before: object = Field(default=None, alias="bestBeforeDate")
+    cost: object = Field(default=None, alias="costPerAmount")
+
+
+class RecipeNeeds(BaseModel):
+    """Only the fields requested from a recipe projection."""
+
+    id: str = Field(alias="_id", min_length=1)
+    name: str
+    fermentables: list[Ingredient] = Field(default_factory=list)
+    hops: list[Ingredient] = Field(default_factory=list)
+    yeasts: list[Ingredient] = Field(default_factory=list)
+    miscs: list[Ingredient] = Field(default_factory=list)
+
+    @field_validator("fermentables", "hops", "yeasts", "miscs", mode="before")
+    @classmethod
+    def cleared_list(cls, value):
+        return [] if value is None else value
+
+    def additions(self):
+        for kind in InventoryCategory:
+            for item in getattr(self, kind):
+                if item.amount != 0:
+                    yield kind, item
 
 
 class IngredientMatch(BaseModel):
@@ -153,3 +181,25 @@ class IngredientIndex:
             for category in InventoryCategory
             for addition in getattr(recipe, category.value)
         ]
+
+
+def identifying_fields(
+    category: InventoryCategory, item: Ingredient
+) -> dict[str, str | int]:
+    """Keep distinct varieties and lots identifiable on a shopping list."""
+    return {
+        key: value
+        for key in _ATTRIBUTES[category]
+        if (value := getattr(item, key)) is not None
+    }
+
+
+def unmatched_key(category: InventoryCategory, item: Ingredient) -> tuple:
+    """Only combine unstocked additions with the same explicit identity."""
+    details = identifying_fields(category, item)
+    return (
+        category,
+        item.id,
+        _normalize(item.name),
+        tuple((key, _normalize(str(value))) for key, value in details.items()),
+    )

@@ -62,3 +62,14 @@ def convert_amount(
         if src in factors and dst in factors:
             return value * factors[src] / factors[dst]
     raise UnitError(f"Unknown or incompatible ingredient units: {source!r}, {target!r}")
+
+
+def base_unit(unit: str | None) -> str:
+    """Choose an additive unit without recurring conversion factors."""
+    if unit in _MASS:
+        return "g"
+    if unit in _VOLUME:
+        return "ml"
+    if unit in _SAME_ONLY:
+        return unit
+    raise UnitError(f"Unknown ingredient unit: {unit!r}")

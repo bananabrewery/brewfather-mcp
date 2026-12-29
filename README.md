@@ -1,6 +1,6 @@
 # Brewfather MCP Server
 
-Connect an MCP client to Brewfather to create and edit recipes, manage inventory, inspect batches and sensor data, and update batch measurements.
+Connect an MCP client to Brewfather to create and edit recipes, [plan brews and purchases](#planning-and-inventory-reports), manage inventory, inspect batches and sensor data, and update batch measurements.
 
 ## Quick start
 
@@ -41,9 +41,9 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
-| `readonly` | 18 | Read tools only. Use this for analysis. |
-| `readwrite` (default) | 33 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
-| `full` | 39 | Adds six [two-step deletion tools](#deleting-a-record). |
+| `readonly` | 23 | Read tools only. Use this for analysis. |
+| `readwrite` (default) | 38 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
+| `full` | 44 | Adds six [two-step deletion tools](#deleting-a-record). |
 
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
@@ -146,12 +146,14 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 39 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 44 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
 | Purpose | Tools |
 | --- | --- |
+| [Recipe planning](#planning-and-inventory-reports) | `check_recipe_inventory`, `find_brewable_recipes`, `generate_shopping_list` |
+| [Inventory reports](#planning-and-inventory-reports) | `inventory_expiration_report`, `inventory_valuation` |
 | Inventory overview | `list_inventory_categories`, `inventory_summary` |
 | Fermentables | `list_fermentables`, `get_fermentable_detail(identifier)` |
 | Hops | `list_hops`, `get_hop_detail(identifier)` |
@@ -161,6 +163,30 @@ The server exposes up to 39 tools and the `suggest_beer_styles` prompt. The prom
 | Batches | `list_batches`, `get_batch_detail(batch_id)` |
 | Brewing progress | `get_batch_brewtracker(batch_id)` |
 | Sensor readings | `get_batch_readings(batch_id)`, `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
+
+### Planning and inventory reports
+
+All five tools work in `readonly` mode. They only read data. They never reserve stock, deduct ingredients or place orders. The recipe tools require `recipes.read` and `inventory.read`. The two reports only require `inventory.read`. Each tool returns structured MCP data and the same JSON as text. Decimal quantities and prices are strings.
+
+Use IDs from `list_recipes` in place of `ipa` and `pale`.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `find_brewable_recipes` | `{"limit":50}` | Checks each recipe independently. Returns `brewable`, `short` and `needs_review` groups. |
+| `check_recipe_inventory` | `{"recipe_id":"ipa","batches":2}` | Compares 1–100 batches at the saved recipe size. Defaults to one. Each requirement shows `required`, `available`, `to_buy` and `unit`. |
+| `generate_shopping_list` | `{"recipe_ids":["ipa","pale","ipa"]}` | Combines 1–100 recipe IDs and lists shortages with a `by_recipe` breakdown. Repeat an ID for each extra batch. |
+| `inventory_expiration_report` | `{"category":"hops","days":30,"as_of":"2026-12-29"}` | Lists stock past its best-before date and through the inclusive cutoff, oldest first. Defaults to today on the server and 30 days. Use 0–3650 days. |
+| `inventory_valuation` | `{"category":"fermentables"}` | Shows the known value by category and any unpriced items. |
+
+**Choosing a recipe.** Search scans 50 recipes by default, up to 100 per call. Pass `next_start_after` as `start_after` to continue. A full page can be followed by an empty one. Two recipes can each be brewable using the same stock. Check the combined shopping list before planning both.
+
+**Reading a stock check.** `brewable` is `true` for sufficient recorded stock, `false` for a known shortage and `null` if review is the only issue. Always inspect `review`, even when a shortage is known. Ambiguous lots, conflicting IDs, incompatible units, unknown quantities and empty recipes need review. A past best-before date also triggers review. That stock still counts in the calculation. Missing dates do not establish freshness.
+
+**Buying ingredients.** The server adds up all additions and batches, then subtracts the stock for each matched item once. For example, two IPAs using 65 g of Citra each and a pale ale using 40 g need 170 g. With 50 g on hand, buy 120 g before rounding to pack sizes. A negative balance counts as zero usable stock. An ingredient absent from the recorded inventory has `item_id: null` and its full requirement appears on the list if the unit and amount are known. An existing item with unknown stock goes to `review`. If `complete` is `false`, resolve the flagged items before buying. See [matching rules and conversions](docs/phase-10.md#ingredient-matching).
+
+**Reading the reports.** Both cover only positive balances. Omit `category` for all stock or choose `fermentables`, `hops`, `yeasts` or `miscs`. The [best-before date](https://docs.brewfather.app/inventory/hops) may be unavailable from the API. Missing or invalid dates appear in `unknown_dates`. `later_count` covers dates beyond the window. Valuation multiplies each quantity by [`costPerAmount`](https://docs.brewfather.app/api/types) in the item's unit. It assumes one currency and leaves `currency` unset (`null`). An explicit zero price is valid. Missing or invalid costs and missing units leave `total_value` at `null`. Use `known_value` for the priced portion.
+
+**Request budget.** Checks and shopping lists fetch each distinct recipe once. Search reads ingredients directly from recipe list pages. Planning scans all [inventory pages](https://docs.brewfather.app/api) in the categories used, including zero and negative balances. Each full page of 50 requires another request to establish the end. Large plans can exceed the [default 20 attempts](#optional-cache-and-request-settings). A failed scan returns an error. When combining recipes, keep them in one call so that shared stock is only deducted once.
 
 ### Filtering and pagination
 
@@ -345,7 +371,7 @@ docker build -t brewfather-mcp:ci .
 docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
 ```
 
-The [phase 10.1 and 10.7 review](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. Ingredient matching is an internal Python API. The MCP tool list is unchanged.
+The [phase 10.1 and 10.7 review](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py` to exercise them with simulated Brewfather responses.
 
 See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
 

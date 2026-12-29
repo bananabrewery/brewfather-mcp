@@ -2,16 +2,18 @@ import asyncio
 import json
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
+from typing import Annotated
 
 from dotenv import load_dotenv
 from httpx import HTTPStatusError
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.fastmcp.prompts.base import Message
-from mcp.types import TextContent
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
+from brewfather_mcp import planning, stock
 from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.deletions import DeletionSession, register_delete_tools
 from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
@@ -62,11 +64,17 @@ async def lifespan(app):
         yield {"deletions": DeletionSession(brewfather_client)}
 
 
+INVENTORY_TOOLS = {
+    "check_recipe_inventory", "find_brewable_recipes", "generate_shopping_list",
+    "inventory_expiration_report", "inventory_valuation",
+}
+
+
 class BrewfatherMCP(FastMCP):
     async def call_tool(self, name, arguments):
         # FastMCP parses strings such as "null" before Pydantic validation and
-        # silently drops unknown arguments. Check write intent before conversion.
-        if name.startswith(("create_", "update_", "delete_")):
+        # silently drops unknown arguments. Check intent before conversion.
+        if name in INVENTORY_TOOLS or name.startswith(("create_", "update_", "delete_")):
             tool = self._tool_manager.get_tool(name)
             if tool is None:
                 raise ToolError(f"Unknown tool: {name}")
@@ -500,6 +508,76 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
         await asyncio.gather(*tasks, return_exceptions=True)
     await ctx.report_progress(100, 100)
     return "\n---\n".join(sections)
+
+
+_READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
+_RecipeId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def check_recipe_inventory(
+    recipe_id: _RecipeId,
+    batches: Annotated[int, Field(strict=True, ge=1, le=100)] = 1,
+) -> planning.InventoryCheck:
+    """Check stock for one recipe, optionally repeated. Quantities use the recorded batch size.
+    True means sufficient recorded stock. Null requires review. Inspect review even for shortages.
+    Never reserves stock or assesses suitability for consumption.
+    """
+    return await planning.plan(brewfather_client, [recipe_id] * batches)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def find_brewable_recipes(
+    limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 50,
+    start_after: _RecipeId | None = None,
+) -> planning.RecipeSearch:
+    """Scan up to limit recipes, checking each independently against the same stock.
+    Continue with next_start_after. Use check_recipe_inventory to explain a result.
+    Recipes are alternatives. For a combined plan use generate_shopping_list.
+    """
+    return await planning.search(brewfather_client, limit, start_after)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def generate_shopping_list(
+    recipe_ids: Annotated[list[_RecipeId], Field(min_length=1, max_length=100)],
+) -> planning.ShoppingList:
+    """Calculate net ingredient shortages across recipes, counting repeated IDs as extra batches.
+    Review incomplete results before buying. Quantities are exact needs before pack rounding.
+    Does not place orders, reserve stock or change Brewfather.
+    """
+    check = await planning.plan(brewfather_client, recipe_ids)
+    return planning.ShoppingList(
+        recipes=check.recipes, items=[row for row in check.requirements if row.to_buy > 0],
+        review=check.review, complete=not check.review,
+    )
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def inventory_expiration_report(
+    days: Annotated[int, Field(strict=True, ge=0, le=3650)] = 30,
+    category: InventoryCategory | None = None,
+    as_of: date | None = None,
+) -> stock.ExpirationReport:
+    """List positive stock past or approaching best-before dates, oldest first.
+    The inclusive window starts on as_of (YYYY-MM-DD, default server today).
+    Missing dates are separate. A best-before date alone cannot establish food safety.
+    """
+    snapshot = await stock.InventorySnapshot.load(
+        brewfather_client, [category] if category else InventoryCategory, positive_only=True
+    )
+    return stock.expiration_report(snapshot, as_of or date.today(), days)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def inventory_valuation(category: InventoryCategory | None = None) -> stock.Valuation:
+    """Estimate positive stock value from costPerAmount in a single account currency.
+    No exchange rates. total_value is null when any item cannot be priced.
+    """
+    snapshot = await stock.InventorySnapshot.load(
+        brewfather_client, [category] if category else InventoryCategory, positive_only=True
+    )
+    return stock.valuation(snapshot)
 
 
 @mcp.tool(

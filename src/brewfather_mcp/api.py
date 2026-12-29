@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import httpx
 from pydantic import RootModel, TypeAdapter
 
+from .ingredients import RecipeNeeds, StockItem
 from .queries import (
     API_PAGE_SIZE,
     Fields,
@@ -47,6 +48,9 @@ BASE_URL: str = "https://api.brewfather.app/v2"
 
 _rows = TypeAdapter(list[dict])
 _record = TypeAdapter(dict)
+_stock_items = TypeAdapter(list[StockItem])
+_recipe_needs = TypeAdapter(list[RecipeNeeds])
+_RECIPE_INGREDIENTS = ",".join(InventoryCategory)
 
 
 def detail_url(endpoint: str, id: str) -> str:
@@ -145,23 +149,42 @@ class BrewfatherClient:
         """Keep all returned fields, including nested data unknown to the summary models."""
         return await self._read_list(endpoint, params, _rows.validate_json, "raw")
 
+    async def get_recipe_needs(self, recipe_id: str) -> RecipeNeeds:
+        return await self._detail(
+            "recipes", recipe_id, RecipeNeeds.model_validate_json, _RECIPE_INGREDIENTS
+        )
+
+    async def list_recipe_needs(self, limit: int, start_after: str | None) -> list[RecipeNeeds]:
+        params = ListQueryParams(include=_RECIPE_INGREDIENTS, limit=limit, start_after=start_after)
+        return await self._read_list("recipes", params, _recipe_needs.validate_json, "needs")
+
+    async def get_inventory_snapshot(
+        self, category: InventoryCategory, include: Fields, *, positive_only: bool
+    ) -> list[StockItem]:
+        """Exhaust inventory pages within the tool budget. Never treat a full page as the end."""
+        params = ListQueryParams(limit=API_PAGE_SIZE, inventory_exists=positive_only, include=include)
+        return await self._read_list(
+            f"inventory/{category}", params, _stock_items.validate_json, "snapshot", all_pages=True
+        )
+
     async def _read_list[T](
         self, endpoint: str, params: ListQueryParams, parse: Callable[[bytes], T], schema: str,
+        *, all_pages: bool = False,
     ) -> T:
         # Only store complete, validated results. Avoid mixing pages from
         # different cache lifetimes. inventory_zero is absent from the API URL.
         params = replace(params)
         key = f"{schema}:{endpoint}?{params.as_query_param_str()}&local_zero={params.inventory_zero}"
         if _debug_enabled():
-            return parse(await self._list_bytes(endpoint, params))
-        return await self.transport.cache.read(key, lambda: self._list_bytes(endpoint, params), parse)
+            return parse(await self._list_bytes(endpoint, params, all_pages))
+        return await self.transport.cache.read(key, lambda: self._list_bytes(endpoint, params, all_pages), parse)
 
-    async def _list_bytes(self, endpoint: str, params: ListQueryParams) -> bytes:
+    async def _list_bytes(self, endpoint: str, params: ListQueryParams, all_pages: bool) -> bytes:
         items = []
         cursor = params.start_after
         seen = {cursor}
-        while len(items) < params.limit:
-            size = API_PAGE_SIZE if params.inventory_zero else min(API_PAGE_SIZE, params.limit - len(items))
+        while True:
+            size = API_PAGE_SIZE if params.inventory_zero or all_pages else min(API_PAGE_SIZE, params.limit - len(items))
             page = replace(params, limit=size, start_after=cursor)
             url = f"{BASE_URL}/{endpoint}?{page.as_query_param_str()}"
             data = await self._make_request(url)
@@ -175,9 +198,9 @@ class BrewfatherClient:
                 if params.inventory_zero and (isinstance(stock, bool) or stock != 0):
                     continue
                 items.append(row)
-                if len(items) == params.limit:
+                if not all_pages and len(items) == params.limit:
                     break
-            if len(rows) < size or len(items) == params.limit:
+            if len(rows) < size or (not all_pages and len(items) == params.limit):
                 if cursor == params.start_after and len(rows) == len(items):
                     return data
                 break

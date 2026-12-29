@@ -67,8 +67,8 @@ async def test_stdio_session():
         async with ClientSession(*streams) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            assert len(tools) == 33
-            assert all(t.outputSchema is None for t in tools)
+            assert len(tools) == 38
+            assert {t.name for t in tools if t.outputSchema} == server.INVENTORY_TOOLS
             result = await session.call_tool("list_inventory_categories", {})
             assert not result.isError and "Hops" in result.content[0].text
             prompt = await session.get_prompt("suggest_beer_styles")
