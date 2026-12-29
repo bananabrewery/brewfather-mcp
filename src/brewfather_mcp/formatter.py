@@ -10,6 +10,13 @@ def display(value, fallback="N/A") -> str:
     return "N/A" if value is None else str(value)
 
 
+def gravity_display(measured: float | None, target: float | None) -> str:
+    """A missing hydrometer reading must not look like a measurement."""
+    if measured is None and target is not None:
+        return f"{target} (target)"
+    return display(measured)
+
+
 def quantity(value, unit: str | None) -> str:
     if value is None:
         return "N/A"

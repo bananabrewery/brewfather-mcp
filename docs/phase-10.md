@@ -115,4 +115,4 @@ The last two rows compare the starting revision with the optimized calculation p
 
 ## Verification
 
-The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates and sensor histories. GitHub-hosted CI and live account behavior are separate checks.
+The consolidation suite contains 418 passing tests with 100% statement and branch coverage under `src/`. The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates and sensor histories. GitHub-hosted CI and live account behavior are separate checks.

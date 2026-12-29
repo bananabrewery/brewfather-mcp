@@ -486,8 +486,8 @@ async def test_batch_estimates_and_measurements_are_distinct(client, respx_mock)
     client.transport.cache.ttl = 0
     before = await server.read_batch_detail("b")
     assert (
-        "Original Gravity (OG): 1.05" in before
-        and "Final Gravity (FG): 1.014" in before
+        "Original Gravity (OG): 1.05 (target)" in before
+        and "Final Gravity (FG): 1.014 (target)" in before
     )
     assert "Measured OG:" not in before
     after = await server.read_batch_detail("b")

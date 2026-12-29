@@ -17,7 +17,13 @@ from pydantic import Field, ValidationError
 from brewfather_mcp import fermentation, planning, recipe_analysis, stock
 from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.deletions import DeletionSession, register_delete_tools
-from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
+from brewfather_mcp.formatter import (
+    display,
+    duration,
+    format_recipe_details,
+    gravity_display,
+    quantity,
+)
 from brewfather_mcp.inventory import (
     get_fermentables_summary,
     get_hops_summary,
@@ -753,8 +759,8 @@ Bottling Date: {bottling_date_str}
 
 Gravity & Alcohol:
 -----------------
-Original Gravity (OG): {display(item.measured_og, target_og)}
-Final Gravity (FG): {display(item.measured_fg, target_fg)}
+Original Gravity (OG): {gravity_display(item.measured_og, target_og)}
+Final Gravity (FG): {gravity_display(item.measured_fg, target_fg)}
 ABV: {quantity(item.measured_abv if item.measured_abv is not None else item.abv, "%")}
 
 Carbonation:
@@ -812,7 +818,6 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
             brew_measurements.append(f"Kettle Size: {item.measured_kettle_size}L")
         
         if item.measured_og is not None:
-            # Compare to recipe OG
             if target_og is not None:
                 delta = item.measured_og - target_og
                 brew_measurements.append(f"Measured OG: {item.measured_og} ({delta:+.3f})")
@@ -839,7 +844,6 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         # Add fermentation measurements if any exist
         fermentation_measurements = []
         if item.measured_fg is not None:
-            # Compare to recipe FG
             if target_fg is not None:
                 delta = item.measured_fg - target_fg
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg} ({delta:+.3f})")
