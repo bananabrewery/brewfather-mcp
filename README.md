@@ -148,10 +148,37 @@ The server exposes up to 22 tools and the `suggest_beer_styles` prompt. The prom
 | Batches | `list_batches`, `get_batch_detail(batch_id)` |
 | Brewing progress | `get_batch_brewtracker(batch_id)` |
 | Sensor readings | `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
+| Sensor readings | `get_batch_readings(batch_id)`, `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
 
-The four ingredient lists, `list_recipes` and `list_batches` accept `limit` (default 100) and `start_after`. The client fetches up to 50 items per API request. To continue, pass the last item ID as `start_after`.
+### Filtering and pagination
 
-`inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It requests extra fields on the list pages and flags categories that failed or reached the limit. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
+The four ingredient lists, `list_recipes` and `list_batches` accept these options. Without field selection the tools keep their formatted text output.
+
+| Option | Behavior |
+| --- | --- |
+| `limit`, `start_after` | Return up to 100 matches by default, fetching up to 50 records per request. Pass the last returned ID with the same filters and ordering to continue. |
+| `order_by`, `order_by_direction` | Choose a field and `asc` or `desc`. Brewfather defaults to `_id` ascending. Positive and negative stock filters can override the sort order. |
+| `include` | Request extra fields as a list or comma-separated names. Nested names such as `recipe.mash` are supported. Returns JSON with the default fields and selected data. |
+| `complete` | Set to `true` for full records as JSON. Use a small limit for large records. Mutually exclusive with `include`. |
+
+The six ingredient, recipe and batch detail tools also accept `include` for a JSON response with selected fields. Omit it for the regular formatted detail.
+
+- `list_batches` accepts `status`. Valid values are `Planning`, `Brewing`, `Fermenting`, `Conditioning`, `Completed` and `Archived`.
+- Ingredient lists default to positive stock. Use `inventory_exists=false` for all recorded items, `inventory_negative=true` for negative stock or `inventory_zero=true` for exact zero. The zero filter scans pages locally until enough matches are found or the list ends. Missing stock is excluded.
+- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It flags categories that failed or reached the limit. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
+
+Example MCP arguments for `list_batches` to get the five most recent fermenting batches with their fermentation profiles.
+
+```json
+{
+  "status": "Fermenting",
+  "order_by": "brewDate",
+  "order_by_direction": "desc",
+  "limit": 5,
+  "include": ["recipe.fermentation"]
+}
+```
+
 
 ### HTTP limits
 

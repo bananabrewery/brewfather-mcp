@@ -1,0 +1,114 @@
+import json
+
+import httpx
+import pytest
+from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import ValidationError
+
+from brewfather_mcp import server
+from brewfather_mcp.api import BASE_URL, BrewfatherClient
+
+pytestmark = [
+    pytest.mark.asyncio,
+    # FastMCP 1.6 accesses model_fields on an instance (Pydantic 2.11).
+    pytest.mark.filterwarnings("ignore:Accessing this attribute on the instance is deprecated:pydantic.warnings.PydanticDeprecatedSince211:mcp.server.fastmcp.utilities.func_metadata"),
+]
+
+
+@pytest.fixture(autouse=True)
+def client(monkeypatch):
+    client = BrewfatherClient()
+    monkeypatch.setattr(server, "brewfather_client", client)
+    return client
+
+
+async def call(name, **kwargs):
+    result = await server.mcp.call_tool(name, kwargs)
+    return result[0].text
+
+
+RESOURCES = [
+    ("list_batches", "get_batch_detail", "batches", "batch_id"),
+    ("list_recipes", "get_recipe_detail", "recipes", "recipe_id"),
+    ("list_fermentables", "get_fermentable_detail", "inventory/fermentables", "identifier"),
+    ("list_hops", "get_hop_detail", "inventory/hops", "identifier"),
+    ("list_yeasts", "get_yeast_detail", "inventory/yeasts", "identifier"),
+    ("list_misc_items", "get_misc_detail", "inventory/miscs", "item_id"),
+]
+
+
+@pytest.mark.parametrize("tool,detail,path,key", RESOURCES)
+async def test_projections(tool, detail, path, key, respx_mock):
+    row = {"_id": "abc", "nested": {"value": 0}, "unknown": None}
+    listing = respx_mock.get(f"{BASE_URL}/{path}").respond(200, json=[row])
+    record = respx_mock.get(f"{BASE_URL}/{path}/abc").respond(200, json=row)
+    fields = ["nested.value", "unknown"]
+    data = await call(tool, include=fields, order_by="name", order_by_direction="desc", limit=3)
+    assert json.loads(data) == [row]
+    params = listing.calls.last.request.url.params
+    assert params["order_by"] == "name" and params["order_by_direction"] == "desc"
+    assert params["include"] == "nested.value,unknown" and params["limit"] == "3"
+    assert json.loads(await call(detail, **{key: "abc"}, include="nested.value, unknown")) == row
+    assert dict(record.calls.last.request.url.params) == {"include": "nested.value,unknown"}
+    assert json.loads(await call(tool, complete=True)) == [row]
+    params = listing.calls.last.request.url.params
+    assert params["complete"] == "true" and "include" not in params
+    assert ("inventory_exists" in params) == path.startswith("inventory/")
+
+
+async def test_batch_filters_persist_across_pages(respx_mock):
+    rows = [{"_id": f"a+{n}", "recipe": {"mash": {"name": "A"}}} for n in range(52)]
+    route = respx_mock.get(f"{BASE_URL}/batches").mock(side_effect=[
+        httpx.Response(200, json=rows[:50]), httpx.Response(200, json=rows[50:]),
+    ])
+    result = await call("list_batches", status="Fermenting", order_by="brewDate",
+                        order_by_direction="desc", start_after="a/b", limit=52, include=["recipe.mash"])
+    assert json.loads(result) == rows
+    for request, cursor, size in zip(route.calls, ["a/b", "a+49"], ["50", "2"], strict=True):
+        assert dict(request.request.url.params) == {
+            "limit": size, "start_after": cursor, "status": "Fermenting", "order_by": "brewDate",
+            "order_by_direction": "desc", "include": "recipe.mash",
+        }
+
+
+async def test_inventory_filters(respx_mock):
+    row = {"_id": "a", "name": "Salt", "inventory": -1, "unit": "g"}
+    route = respx_mock.get(f"{BASE_URL}/inventory/miscs").respond(200, json=[row])
+    result = await call("list_misc_items", inventory_negative=True)
+    assert "-1.0 g" in result
+    params = route.calls.last.request.url.params
+    assert params["inventory_negative"] == "true" and params.get("inventory_exists") != "true"
+    await call("list_misc_items", inventory_exists=False)
+    assert route.calls.last.request.url.params["inventory_exists"] == "false"
+
+
+async def test_zero_filter_skips_nonmatching_pages(respx_mock):
+    rows = [{"_id": str(n), "inventory": n + 1} for n in range(50)]
+    out = {"_id": "zero", "inventory": 0}
+    route = respx_mock.get(f"{BASE_URL}/inventory/hops").mock(side_effect=[
+        httpx.Response(200, json=rows),
+        httpx.Response(200, json=[{"_id": "null", "inventory": None}, out]),
+    ])
+    result = await call("list_hops", inventory_zero=True, complete=True, limit=1)
+    assert json.loads(result) == [out]
+    params = route.calls.last.request.url.params
+    assert "inventory_zero" not in params and params["start_after"] == "49"
+
+
+@pytest.mark.parametrize("name,params", [
+    ("list_recipes", {"include": ["name"], "complete": True}),
+    ("list_batches", {"status": "Invalid"}),
+    ("list_batches", {"order_by_direction": "backwards"}),
+    ("list_hops", {"inventory_exists": True, "inventory_negative": True}),
+    ("list_yeasts", {"inventory_zero": True, "inventory_negative": True}),
+    ("get_batch_detail", {"batch_id": "b", "include": ["bad..path"]}),
+    ("get_batch_readings", {"batch_id": "b", "start_time": 10, "end_time": 5}),
+    ("get_batch_readings", {"batch_id": "b", "start_time": "2026-01-01"}),
+    ("get_batch_readings", {"batch_id": "b", "limit": 0}),
+])
+async def test_invalid_queries(name, params, respx_mock):
+    with pytest.raises(ToolError):
+        await call(name, **params)
+    assert not respx_mock.calls
+
+

@@ -96,14 +96,58 @@ async def inventory_categories() -> str:
 
     return content
 
+def json_result(data) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _inventory_params(
+    limit: int, start_after: str | None, order_by: str | None,
+    order_by_direction: OrderByDirection | None, include: Fields | None, complete: bool,
+    inventory_exists: bool | None, inventory_negative: bool, inventory_zero: bool,
+) -> ListQueryParams:
+    if inventory_exists is None:
+        inventory_exists = not (inventory_negative or inventory_zero)
+    return ListQueryParams(
+        limit=limit, start_after=start_after, order_by=order_by,
+        order_by_direction=order_by_direction, include=include, complete=complete or None,
+        inventory_exists=inventory_exists, inventory_negative=inventory_negative or None,
+        inventory_zero=inventory_zero,
+    )
+
+
+LIST_HELP = (
+    " Use include (field names) or complete=true for JSON. "
+    "Order with order_by and order_by_direction. Continue with start_after (last ID)."
+)
+STOCK_HELP = (
+    " Positive stock by default. Set inventory_exists=false for all, inventory_negative=true "
+    "for shortages or inventory_zero=true for zero stock (scans pages locally)."
+)
+DETAIL_HELP = " Use include to request selected fields as JSON."
+
+
 @mcp.tool(
     name="list_fermentables",
-    description="List all the fermentables (malts, adjuncts, grains, etc) inventory.",
+    description="List all the fermentables (malts, adjuncts, grains, etc) inventory." + LIST_HELP + STOCK_HELP,
 )
-async def read_fermentables(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
+async def read_fermentables(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+    inventory_exists: bool | None = None,
+    inventory_negative: bool = False,
+    inventory_zero: bool = False,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
-        params.inventory_exists = True
+        params = _inventory_params(
+            limit, start_after, order_by, order_by_direction, include, complete,
+            inventory_exists, inventory_negative, inventory_zero,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("inventory/fermentables", params))
         data = await brewfather_client.get_fermentables_list(params)
 
         formatted_response: list[str] = []
@@ -125,12 +169,14 @@ Identifier: {item.id}
 
 @mcp.tool(
     name="get_fermentable_detail",
-    description="Detailed information of the fermentable item.",
+    description="Detailed information of the fermentable item." + DETAIL_HELP,
 )
-async def read_fermentable_detail(identifier: str) -> str:
+async def read_fermentable_detail(identifier: str, include: Fields | None = None) -> str:
     logger.info("received request")
 
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("inventory/fermentables", identifier, include))
         item = await brewfather_client.get_fermentable_detail(identifier)
 
         formatted_response = f"""Name: {item.name}
@@ -175,14 +221,26 @@ ID: {item.id}
 
 @mcp.tool(
     name="list_hops",
-    description="Lists all hops in inventory with their basic properties like alpha acids, quantity, and usage type.",
+    description="Lists all hops in inventory with their basic properties like alpha acids, quantity, and usage type." + LIST_HELP + STOCK_HELP,
 )
-async def read_hops(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
-    logger.info("received request")
-
+async def read_hops(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+    inventory_exists: bool | None = None,
+    inventory_negative: bool = False,
+    inventory_zero: bool = False,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
-        params.inventory_exists = True
+        params = _inventory_params(
+            limit, start_after, order_by, order_by_direction, include, complete,
+            inventory_exists, inventory_negative, inventory_zero,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("inventory/hops", params))
         data = await brewfather_client.get_hops_list(params)
 
         formatted_response: list[str] = []
@@ -205,12 +263,14 @@ Use: {item.use}
 
 @mcp.tool(
     name="get_hop_detail",
-    description="Detailed information about a specific hop including origin, characteristics, oil composition, and storage details.",
+    description="Detailed information about a specific hop including origin, characteristics, oil composition, and storage details." + DETAIL_HELP,
 )
-async def read_hops_detail(identifier: str) -> str:
+async def read_hops_detail(identifier: str, include: Fields | None = None) -> str:
     logger.info("received request")
 
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("inventory/hops", identifier, include))
         item = await brewfather_client.get_hop_detail(identifier)
 
         formatted = f"""Name: {item.name}
@@ -252,14 +312,26 @@ ID: {item.id}
 
 @mcp.tool(
     name="list_yeasts",
-    description="Lists all yeasts in inventory with their basic properties like attenuation, quantity, and type.",
+    description="Lists all yeasts in inventory with their basic properties like attenuation, quantity, and type." + LIST_HELP + STOCK_HELP,
 )
-async def read_yeasts(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
-    logger.info("received request")
-
+async def read_yeasts(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+    inventory_exists: bool | None = None,
+    inventory_negative: bool = False,
+    inventory_zero: bool = False,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
-        params.inventory_exists = True
+        params = _inventory_params(
+            limit, start_after, order_by, order_by_direction, include, complete,
+            inventory_exists, inventory_negative, inventory_zero,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("inventory/yeasts", params))
         params.include = "unit"
         data = await brewfather_client.get_yeasts_list(params)
 
@@ -282,12 +354,14 @@ Type: {item.type}
 
 @mcp.tool(
     name="get_yeast_detail",
-    description="Detailed information about a specific yeast including manufacturer, specifications, temperature range, and storage details.",
+    description="Detailed information about a specific yeast including manufacturer, specifications, temperature range, and storage details." + DETAIL_HELP,
 )
-async def read_yeasts_detail(identifier: str) -> str:
+async def read_yeasts_detail(identifier: str, include: Fields | None = None) -> str:
     logger.info("received request")
 
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("inventory/yeasts", identifier, include))
         item = await brewfather_client.get_yeast_detail(identifier)
 
         formatted = f"""Name: {item.name}
@@ -373,12 +447,25 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
 
 @mcp.tool(
     name="list_batches",
-    description="Lists all brew batches.",
+    description="List batches, optionally filtered by status." + LIST_HELP,
 )
-async def read_batches_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
-    logger.info("received request for batches list")
+async def read_batches_list(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+    status: Status | None = None,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
+        params = ListQueryParams(
+            limit=limit, start_after=start_after, order_by=order_by,
+            order_by_direction=order_by_direction, include=include, complete=complete or None,
+            status=status,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("batches", params))
         data = await brewfather_client.get_batches_list(params)
         formatted_response: list[str] = []
         for item in data.root:
@@ -406,11 +493,13 @@ Recipe Name: {display(item.recipe_name)}
 
 @mcp.tool(
     name="get_batch_detail",
-    description="Get detailed information for a specific batch.",
+    description="Get detailed information for a specific batch." + DETAIL_HELP,
 )
-async def read_batch_detail(batch_id: str) -> str:
+async def read_batch_detail(batch_id: str, include: Fields | None = None) -> str:
     logger.info(f"received request for batch detail: {batch_id}")
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("batches", batch_id, include))
         item = await brewfather_client.get_batch_detail(batch_id)
         brew_date_str = (
             datetime.fromtimestamp(item.brew_date / 1000).strftime(
@@ -713,12 +802,23 @@ async def update_batch(
 # Recipe Endpoints
 @mcp.tool(
     name="list_recipes",
-    description="Lists all recipes.",
+    description="Lists all recipes." + LIST_HELP,
 )
-async def read_recipes_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
-    logger.info("received request for recipes list")
+async def read_recipes_list(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
+        params = ListQueryParams(
+            limit=limit, start_after=start_after, order_by=order_by,
+            order_by_direction=order_by_direction, include=include, complete=complete or None,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("recipes", params))
         data = await brewfather_client.get_recipes_list(params)
         formatted_response: list[str] = []
         for item in data.root:
@@ -737,11 +837,13 @@ Type: {item.type or 'N/A'}
 
 @mcp.tool(
     name="get_recipe_detail",
-    description="Get detailed information for a specific recipe including ingredients, process details and specifications.",
+    description="Get detailed information for a specific recipe including ingredients, process details and specifications." + DETAIL_HELP,
 )
-async def read_recipe_detail(recipe_id: str) -> str:
+async def read_recipe_detail(recipe_id: str, include: Fields | None = None) -> str:
     logger.info(f"received request for recipe detail: {recipe_id}")
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("recipes", recipe_id, include))
         item = await brewfather_client.get_recipe_detail(recipe_id)
         return format_recipe_details(item)
     except Exception:
@@ -752,13 +854,26 @@ async def read_recipe_detail(recipe_id: str) -> str:
 # Miscellaneous Inventory Endpoints
 @mcp.tool(
     name="list_misc_items",
-    description="Lists all miscellaneous inventory items.",
+    description="Lists all miscellaneous inventory items." + LIST_HELP + STOCK_HELP,
 )
-async def read_miscs_list(limit: int = DEFAULT_LIST_LIMIT, start_after: str | None = None) -> str:
-    logger.info("received request for miscellaneous inventory list")
+async def read_miscs_list(
+    limit: int = DEFAULT_LIST_LIMIT,
+    start_after: str | None = None,
+    order_by: str | None = None,
+    order_by_direction: OrderByDirection | None = None,
+    include: Fields | None = None,
+    complete: bool = False,
+    inventory_exists: bool | None = None,
+    inventory_negative: bool = False,
+    inventory_zero: bool = False,
+) -> str:
     try:
-        params = ListQueryParams(limit=limit, start_after=start_after)
-        params.inventory_exists = True
+        params = _inventory_params(
+            limit, start_after, order_by, order_by_direction, include, complete,
+            inventory_exists, inventory_negative, inventory_zero,
+        )
+        if include is not None or complete:
+            return json_result(await brewfather_client.get_list_records("inventory/miscs", params))
         params.include = "unit,notes"
         data = await brewfather_client.get_miscs_list(params)
 
@@ -779,11 +894,13 @@ Notes: {item.notes or 'N/A'}
 
 @mcp.tool(
     name="get_misc_detail",
-    description="Get detailed information for a specific miscellaneous inventory item.",
+    description="Get detailed information for a specific miscellaneous inventory item." + DETAIL_HELP,
 )
-async def read_misc_detail(item_id: str) -> str:
+async def read_misc_detail(item_id: str, include: Fields | None = None) -> str:
     logger.info(f"received request for miscellaneous item detail: {item_id}")
     try:
+        if include is not None:
+            return json_result(await brewfather_client.get_selected_detail("inventory/miscs", item_id, include))
         item = await brewfather_client.get_misc_detail(item_id)
         formatted_response = f"""ID: {item.id}
 Name: {item.name}
