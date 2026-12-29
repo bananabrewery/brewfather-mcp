@@ -43,9 +43,9 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 | --- | ---: | --- |
 | `readonly` | 18 | Read tools only. Use this for analysis. |
 | `readwrite` (default) | 33 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
-| `full` | 33 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
+| `full` | 39 | Adds six [two-step deletion tools](#deleting-a-record). |
 
-For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. No delete scopes are required. An invalid mode prevents startup.
+For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
 After changing the mode, restart the local process or run `docker compose up -d --force-recreate`. Reconnect your MCP client to refresh its tool list.
 
@@ -133,7 +133,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 33 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 39 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
@@ -274,6 +274,32 @@ For `update_batch`, supply `batch_id` and only fields you want to change. **An e
 | `measuredFirstWortGravity`, `measuredPreBoilGravity`, `measuredPostBoilGravity`, `measuredOg`, `measuredFg` | 0.1–1.9 SG |
 | `measuredBoilSize`, `measuredKettleSize`, `measuredFermenterTopUp`, `measuredBatchSize`, `measuredBottlingSize` | Liters, zero or greater |
 | `carbonationTemp` | −50 to 100 °C |
+
+### Deleting a record
+
+Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BREWFATHER_MCP_MODE=full` in `.env`, restart the server and reconnect. Grant the relevant [Brewfather scopes](https://docs.brewfather.app/api#scopes). A write scope alone cannot delete records. The server needs read access to preview and recheck the target.
+
+| Tools | ID argument | Required scopes |
+| --- | --- | --- |
+| `delete_recipe` | `recipe_id` | `recipes.read` and `recipes.delete` |
+| `delete_batch` | `batch_id` | `batches.read` and `batches.delete` |
+| `delete_fermentable`, `delete_hop`, `delete_yeast`, `delete_misc` | `item_id` | `inventory.read` and `inventory.delete` |
+
+**Require manual approval in your MCP client for every confirmation call.** The server checks that the same session obtained a preview. It cannot verify who approved the second call. Delete tools remove an entire record. To mark an ingredient as out of stock, set `inventory_amount` to zero instead.
+
+1. Call the tool with the ID alone. For example, preview a recipe with `delete_recipe` and `{"recipe_id":"your-recipe-id"}`. The result includes `status: confirmation_required`, a preview and a single-use token. Nothing has been deleted.
+2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token. Disconnecting or waiting five minutes also invalidates it.
+3. Only after explicit user approval, call the same tool in the same MCP session with the same ID and the returned token.
+
+```json
+{
+  "recipe_id": "your-recipe-id",
+  "confirm": true,
+  "confirmation_token": "token-from-the-preview"
+}
+```
+
+The server reads the record again and cancels if it changed. The recheck and deletion are separate API requests, so avoid concurrent edits. A valid confirmation consumes the token even if the request fails. The MCP never automatically retries a DELETE. If the outcome is uncertain, check Brewfather before starting again.
 
 ## Development
 

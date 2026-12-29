@@ -11,6 +11,7 @@ from mcp.server.fastmcp.prompts.base import Message
 from mcp.types import TextContent
 
 from brewfather_mcp.api import BrewfatherClient
+from brewfather_mcp.deletions import DeletionSession, register_delete_tools
 from brewfather_mcp.queries import (
     DEFAULT_LIST_LIMIT, CarbonationTemp, Fields, Gravity, ListQueryParams, MashPh,
     OrderByDirection, Status, Volume, batch_patch,
@@ -47,7 +48,7 @@ brewfather_client = BrewfatherClient()
 @asynccontextmanager
 async def lifespan(app):
     async with brewfather_client.transport.session():
-        yield {}
+        yield {"deletions": DeletionSession(brewfather_client)}
 
 
 mcp = FastMCP("BrewfatherMCP", lifespan=lifespan)
@@ -1294,3 +1295,6 @@ Showing latest {len(recent_readings)} readings:
     except Exception:
         logger.exception("Error getting readings summary")
         raise
+
+
+register_delete_tools(mcp, brewfather_client.transport.mode)

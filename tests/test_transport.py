@@ -10,7 +10,7 @@ from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.transport import AccessMode, RateLimitError, retry_delay
 
 
-@pytest.mark.parametrize("mode, count", [("readonly", 18), ("readwrite", 33), ("full", 33)])
+@pytest.mark.parametrize("mode, count", [("readonly", 18), ("readwrite", 33), ("full", 39)])
 def test_registered_tools(mode, count):
     # Import in a clean process so registration happens with the requested mode.
     script = """
@@ -29,6 +29,9 @@ asyncio.run(check())
     names = set(result.stdout.splitlines())
     assert len(names) == count
     assert "inventory_summary" in names
+    deletes = {name for name in names if name.startswith("delete_")}
+    expected = {"delete_recipe", "delete_batch", "delete_fermentable", "delete_hop", "delete_yeast", "delete_misc"}
+    assert deletes == (expected if mode == "full" else set())
     writes = {name for name in names if name.startswith(("create_", "update_"))}
     assert len(writes) == (0 if mode == "readonly" else 15)
 
