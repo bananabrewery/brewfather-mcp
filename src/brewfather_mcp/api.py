@@ -144,6 +144,15 @@ class BrewfatherClient:
         rows = await self.get_list_records(endpoint, query_params or ListQueryParams())
         return model.model_validate(rows)
 
+    async def create_inventory_item(self, category: InventoryCategory, item: dict) -> str:
+        payload = inventory_payload(item, create=True)
+        return await self._create(f"inventory/{InventoryCategory(category)}", payload)
+
+    async def update_inventory_item(self, category: InventoryCategory, item_id: str, changes: dict) -> None:
+        payload = inventory_payload(changes, create=False)
+        url = self._build_url(f"inventory/{InventoryCategory(category)}", id=_write_id(item_id))
+        await self._make_patch_request(url, payload)
+
     # Inventory endpoints
     async def get_fermentables_list(
         self, query_params: ListQueryParams | None = None
@@ -157,11 +166,12 @@ class BrewfatherClient:
         json_response = await self._make_request(url)
         return FermentableDetail.model_validate_json(json_response)
 
-    async def update_fermentable_inventory(self, id: str, inventory: float) -> None:
-        url = self._build_url(
-            f"inventory/{InventoryCategory.FERMENTABLES}", id=id
+    async def update_fermentable_inventory(
+        self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
+    ) -> None:
+        await self.update_inventory_item(
+            InventoryCategory.FERMENTABLES, id, stock_change(inventory, inventory_adjust)
         )
-        await self._make_patch_request(url, {"inventory": inventory})
 
     # Batch endpoints
     async def get_batches_list(
@@ -240,11 +250,12 @@ class BrewfatherClient:
         json_response = await self._make_request(url)
         return HopDetail.model_validate_json(json_response)
     
-    async def update_hop_inventory(self, id: str, inventory: float) -> None:
-        url = self._build_url(
-            f"inventory/{InventoryCategory.HOPS}", id=id
+    async def update_hop_inventory(
+        self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
+    ) -> None:
+        await self.update_inventory_item(
+            InventoryCategory.HOPS, id, stock_change(inventory, inventory_adjust)
         )
-        await self._make_patch_request(url, {"inventory": inventory})
 
     async def get_yeasts_list(
         self, query_params: ListQueryParams | None = None
@@ -258,11 +269,12 @@ class BrewfatherClient:
         json_response = await self._make_request(url)
         return YeastDetail.model_validate_json(json_response)
     
-    async def update_yeast_inventory(self, id: str, inventory: float) -> None:
-        url = self._build_url(
-            f"inventory/{InventoryCategory.YEASTS}", id=id
+    async def update_yeast_inventory(
+        self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
+    ) -> None:
+        await self.update_inventory_item(
+            InventoryCategory.YEASTS, id, stock_change(inventory, inventory_adjust)
         )
-        await self._make_patch_request(url, {"inventory": inventory})
 
     async def get_miscs_list(
         self, query_params: ListQueryParams | None = None
@@ -276,11 +288,12 @@ class BrewfatherClient:
         json_response = await self._make_request(url)
         return MiscDetail.model_validate_json(json_response)
     
-    async def update_misc_inventory(self, id: str, inventory: float) -> None:
-        url = self._build_url(
-            f"inventory/{InventoryCategory.MISCS}", id=id
+    async def update_misc_inventory(
+        self, id: str, inventory: float | None = None, *, inventory_adjust: float | None = None
+    ) -> None:
+        await self.update_inventory_item(
+            InventoryCategory.MISCS, id, stock_change(inventory, inventory_adjust)
         )
-        await self._make_patch_request(url, {"inventory": inventory})
 
     # Brewtracker endpoints
     async def get_batch_brewtracker(self, batch_id: str) -> BrewTrackerStatus:

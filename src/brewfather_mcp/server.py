@@ -918,10 +918,7 @@ Notes: {item.notes or 'N/A'}
         raise
 
 
-# Inventory Update Tools
 @write_tool(
-    name="update_fermentable_inventory",
-    description="Set absolute fermentable stock in kg.",
     name="create_recipe", method="POST",
     description=(
         "Create an independent recipe. Supply recipe.name and optional Brewfather v2 fields "
@@ -929,22 +926,12 @@ Notes: {item.notes or 'N/A'}
         "a recipe with top-level overrides. Returns the new ID."
     ),
 )
-async def update_fermentable_inventory_tool(item_id: str, inventory_amount: float) -> str:
-    logger.info(f"Tool: update_fermentable_inventory_tool called for item {item_id} with amount {inventory_amount}")
-    try:
-        await brewfather_client.update_fermentable_inventory(item_id, inventory_amount)
-        return f"Fermentable inventory for item {item_id} updated to {inventory_amount} kg."
-    except Exception:
-        logger.exception(f"Error updating fermentable inventory for item {item_id}")
-        raise
 async def create_recipe(recipe: NewRecipe, source_recipe_id: str | None = None) -> str:
     new_id = await brewfather_client.create_recipe(recipe, source_recipe_id)
     return json_result({"id": new_id})
 
 
 @write_tool(
-    name="update_hop_inventory",
-    description="Set absolute hop stock in grams.",
     name="update_recipe",
     description=(
         "Edit the working recipe. changes replaces the supplied top-level fields, including "
@@ -952,8 +939,6 @@ async def create_recipe(recipe: NewRecipe, source_recipe_id: str | None = None) 
         "ones. Replacing or clearing ingredient lists in changes requires replace_ingredients=true."
     ),
 )
-async def update_hop_inventory_tool(item_id: str, inventory_amount: float) -> str:
-    logger.info(f"Tool: update_hop_inventory_tool called for item {item_id} with amount {inventory_amount}")
 async def update_recipe(
     recipe_id: str, changes: RecipeChanges | None = None,
     append_ingredients: Additions | None = None, replace_ingredients: bool = False,
@@ -965,40 +950,106 @@ async def update_recipe(
     return f"Recipe {recipe_id} updated successfully."
 
 
+def _register_item_tools(kind: str, category: InventoryCategory, unit: str, examples: str):
+    """Expose the same create and partial-update contract for all four inventory types."""
+    @write_tool(
+        name=f"create_{kind}", method="POST",
+        description=(
+            f"Create a {kind} inventory item. Supply item.name and optional v2 fields "
+            f"such as {examples}. Initial inventory is in {unit}. Returns the new ID."
+        ),
+    )
+    async def create(item: NewItem) -> str:
+        new_id = await brewfather_client.create_inventory_item(category, item)
+        return json_result({"id": new_id})
+
+    @write_tool(
+        name=f"update_{kind}",
+        description=(
+            f"Edit a {kind} by ID. Provide only changed v2 fields such as {examples}. "
+            f"Optionally set inventory or add a signed inventory_adjust in {unit}, never both."
+        ),
+    )
+    async def update(item_id: str, changes: ItemChanges) -> str:
+        await brewfather_client.update_inventory_item(category, item_id, changes)
+        return f"{kind.title()} {item_id} updated successfully."
+
+
+_register_item_tools("fermentable", InventoryCategory.FERMENTABLES, "kg", "type, color, supplier")
+_register_item_tools("hop", InventoryCategory.HOPS, "grams", "alpha, year, origin, use")
+_register_item_tools("yeast", InventoryCategory.YEASTS, "the configured unit", "form, laboratory, attenuation")
+_register_item_tools("misc", InventoryCategory.MISCS, "the configured unit", "type, use, unit, time")
+
+
+async def _write_stock(update, label, unit, item_id, inventory_amount, inventory_adjust):
+    change = stock_change(inventory_amount, inventory_adjust)
     try:
-        await brewfather_client.update_hop_inventory(item_id, inventory_amount)
-        return f"Hop inventory for item {item_id} updated to {inventory_amount} grams."
+        if "inventory_adjust" in change:
+            await update(item_id, inventory_adjust=inventory_adjust)
+            return f"{label} inventory for item {item_id} adjusted by {inventory_adjust:+} {unit}."
+        await update(item_id, inventory_amount)
+        return f"{label} inventory for item {item_id} updated to {inventory_amount} {unit}."
     except Exception:
-        logger.exception(f"Error updating hop inventory for item {item_id}")
+        logger.exception(f"Error updating {label.lower()} inventory for item {item_id}")
         raise
+
+
+STOCK_WRITE_HELP = (
+    " Supply exactly one of inventory_amount (absolute new stock) or inventory_adjust "
+    "(signed change, positive adds and negative subtracts)."
+)
 
 
 @write_tool(
-    name="update_misc_inventory",
-    description="Set absolute stock in the item's configured unit. Check get_misc_detail first.",
+    name="update_fermentable_inventory",
+    description="Update fermentable stock in kg." + STOCK_WRITE_HELP,
 )
-async def update_misc_inventory_tool(item_id: str, inventory_amount: float) -> str:
-    logger.info(f"Tool: update_misc_inventory_tool called for item {item_id} with amount {inventory_amount}")
-    try:
-        await brewfather_client.update_misc_inventory(item_id, inventory_amount)
-        return f"Miscellaneous inventory for item {item_id} updated to {inventory_amount} in the item's configured unit."
-    except Exception:
-        logger.exception(f"Error updating miscellaneous inventory for item {item_id}")
-        raise
+async def update_fermentable_inventory_tool(
+    item_id: str, inventory_amount: Stock | None = None, inventory_adjust: Stock | None = None,
+) -> str:
+    return await _write_stock(
+        brewfather_client.update_fermentable_inventory, "Fermentable", "kg",
+        item_id, inventory_amount, inventory_adjust,
+    )
+
+
+@write_tool(
+    name="update_hop_inventory",
+    description="Update hop stock in grams." + STOCK_WRITE_HELP,
+)
+async def update_hop_inventory_tool(
+    item_id: str, inventory_amount: Stock | None = None, inventory_adjust: Stock | None = None,
+) -> str:
+    return await _write_stock(
+        brewfather_client.update_hop_inventory, "Hop", "grams",
+        item_id, inventory_amount, inventory_adjust,
+    )
 
 
 @write_tool(
     name="update_yeast_inventory",
-    description="Set absolute stock in the yeast's configured unit. Check get_yeast_detail first.",
+    description="Update yeast stock in the item's configured unit. Check get_yeast_detail first." + STOCK_WRITE_HELP,
 )
-async def update_yeast_inventory_tool(item_id: str, inventory_amount: float) -> str:
-    logger.info(f"Tool: update_yeast_inventory_tool called for item {item_id} with amount {inventory_amount}")
-    try:
-        await brewfather_client.update_yeast_inventory(item_id, inventory_amount)
-        return f"Yeast inventory for item {item_id} updated to {inventory_amount} in the item's configured unit."
-    except Exception:
-        logger.exception(f"Error updating yeast inventory for item {item_id}")
-        raise
+async def update_yeast_inventory_tool(
+    item_id: str, inventory_amount: Stock | None = None, inventory_adjust: Stock | None = None,
+) -> str:
+    return await _write_stock(
+        brewfather_client.update_yeast_inventory, "Yeast", "in the item's configured unit",
+        item_id, inventory_amount, inventory_adjust,
+    )
+
+
+@write_tool(
+    name="update_misc_inventory",
+    description="Update misc stock in the item's configured unit. Check get_misc_detail first." + STOCK_WRITE_HELP,
+)
+async def update_misc_inventory_tool(
+    item_id: str, inventory_amount: Stock | None = None, inventory_adjust: Stock | None = None,
+) -> str:
+    return await _write_stock(
+        brewfather_client.update_misc_inventory, "Miscellaneous", "in the item's configured unit",
+        item_id, inventory_amount, inventory_adjust,
+    )
 
 
 # Brewtracker endpoints - Enhanced brewing information

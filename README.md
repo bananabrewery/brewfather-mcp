@@ -238,6 +238,33 @@ To **add** ingredients, use `append_ingredients`. This example adds 30 g of Citr
 
 The MCP reads the current recipe and writes the combined lists. Avoid simultaneous edits in the app or another server during this operation. To **replace or clear** any of `fermentables`, `hops`, `yeasts` or `miscs`, pass the whole list in `changes` and set `replace_ingredients` to `true`. An empty list removes all entries in that category. Each category can be appended to or replaced in a single call, never both.
 
+#### Ingredients and stock
+
+| Ingredient | Create | Edit fields | Change stock | Stock unit |
+| --- | --- | --- | --- | --- |
+| Fermentable | `create_fermentable` | `update_fermentable` | `update_fermentable_inventory` | kg |
+| Hop | `create_hop` | `update_hop` | `update_hop_inventory` | g |
+| Yeast | `create_yeast` | `update_yeast` | `update_yeast_inventory` | Check the item's unit |
+| Miscellaneous | `create_misc` | `update_misc` | `update_misc_inventory` | Check the item's unit |
+
+Create tools take an `item` object and return the new ID. Edit tools take `item_id` and `changes`. Send Brewfather field names and numbers without unit suffixes. Root fields starting with `_` and server timestamps are excluded from writes.
+
+Example arguments for `create_hop` and then `update_hop`, using the ID from the first call.
+
+```json
+{"item":{"name":"Cascade","type":"Pellet","alpha":5.5,"origin":"US","inventory":100}}
+```
+
+```json
+{"item_id":"your-hop-id","changes":{"alpha":5.8,"year":2026,"inventory_adjust":50}}
+```
+
+For stock-only tools, supply exactly one of `inventory_amount` (new absolute level, including zero) or `inventory_adjust` (signed change). For example, `update_hop_inventory` with `{"item_id":"your-hop-id","inventory_adjust":-35}` deducts 35 g. In a combined edit, use `changes.inventory` for the absolute level or `changes.inventory_adjust` for the adjustment.
+
+If a write times out, check Brewfather before repeating it. Repeating a creation, append or stock adjustment can apply the change twice.
+
+#### Batches
+
 For `update_batch`, supply `batch_id` and only fields you want to change. **An explicit JSON `null` clears that measurement.** Omitted fields are left unchanged. For example, `{"batch_id":"your-batch-id","measuredFg":null}` removes the final gravity measurement. Status cannot be cleared.
 
 | Fields | Accepted values |
@@ -247,8 +274,6 @@ For `update_batch`, supply `batch_id` and only fields you want to change. **An e
 | `measuredFirstWortGravity`, `measuredPreBoilGravity`, `measuredPostBoilGravity`, `measuredOg`, `measuredFg` | 0.1–1.9 SG |
 | `measuredBoilSize`, `measuredKettleSize`, `measuredFermenterTopUp`, `measuredBatchSize`, `measuredBottlingSize` | Liters, zero or greater |
 | `carbonationTemp` | −50 to 100 °C |
-
-- `update_fermentable_inventory`, `update_hop_inventory`, `update_yeast_inventory` and `update_misc_inventory` take `item_id` and `inventory_amount`. Supply the new stock level as an absolute value.
 
 ## Development
 
