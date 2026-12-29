@@ -37,7 +37,7 @@ jobs:
           uv run --locked ruff check
           bash -n scripts/analyze_ingredient_attributes.sh
       - name: Test with dummy credentials and branch coverage
-        run: uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
+        run: uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=100
       - name: Verify inventory request counts and ingredient matching
         run: uv run --locked python scripts/benchmark_phase10.py
       - name: Validate Compose

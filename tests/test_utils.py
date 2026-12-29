@@ -1,10 +1,21 @@
 import asyncio
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import BaseModel, RootModel
 
-from brewfather_mcp.utils import get_in_batches
+from brewfather_mcp.utils import convert_timestamp_to_iso8601, get_in_batches
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_missing_inventory_date(value):
+    assert convert_timestamp_to_iso8601(value) is None
+
+
+@pytest.mark.parametrize("value", [1700000000, "1700000000", 1700000000000, "1700000000000"])
+def test_inventory_timestamp_units(value):
+    assert convert_timestamp_to_iso8601(value) == datetime.fromtimestamp(1700000000).isoformat()
 
 
 # Mock the models that would be used

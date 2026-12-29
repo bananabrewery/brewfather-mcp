@@ -672,8 +672,8 @@ Brewed: {'Yes' if item.brewed else 'No'}
 
 Recipe Information:
 ------------------
-Recipe Name: {getattr(item.recipe, 'name', 'N/A') if item.recipe else 'N/A'}
-Recipe ID: {display(getattr(item.recipe, 'id', None), item.recipe_id)}
+Recipe Name: {item.recipe.name}
+Recipe ID: {display(item.recipe.id, item.recipe_id)}
 
 Schedule:
 ---------
@@ -691,7 +691,7 @@ ABV: {quantity(item.measured_abv if item.measured_abv is not None else item.abv,
 Carbonation:
 -----------
 Type: {item.carbonation_type or 'N/A'}
-Level: {display(item.carbonation_level, item.recipe.carbonation if item.recipe else None)} volumes
+Level: {display(item.carbonation_level, item.recipe.carbonation)} volumes
 
 Carbonation temperature: {quantity(item.carbonation_temp, '°C')}
 
@@ -702,7 +702,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         brew_measurements = []
         if item.measured_mash_ph is not None:
             # Mash pH target is typically from water profile
-            target_ph = item.recipe.water.mash_ph if item.recipe and item.recipe.water else None
+            target_ph = item.recipe.water.mash_ph if item.recipe.water else None
             if target_ph is not None:
                 delta = item.measured_mash_ph - target_ph
                 brew_measurements.append(f"Mash pH: {item.measured_mash_ph} ({delta:+.2f})")
@@ -714,7 +714,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_pre_boil_gravity is not None:
             # Compare to recipe pre-boil gravity
-            target_pre_boil = getattr(item.recipe, 'pre_boil_gravity', None) if item.recipe else None
+            target_pre_boil = item.recipe.pre_boil_gravity
             if target_pre_boil is not None:
                 delta = item.measured_pre_boil_gravity - target_pre_boil
                 brew_measurements.append(f"Pre-Boil Gravity: {item.measured_pre_boil_gravity} ({delta:+.3f})")
@@ -723,7 +723,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_boil_size is not None:
             # Compare to recipe boil size
-            target_boil_size = getattr(item.recipe, 'boil_size', None) if item.recipe else None
+            target_boil_size = item.recipe.boil_size
             if target_boil_size is not None:
                 delta = item.measured_boil_size - target_boil_size
                 brew_measurements.append(f"Boil Size: {item.measured_boil_size}L ({delta:+.2f}L)")
@@ -732,7 +732,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_post_boil_gravity is not None:
             # Compare to recipe post-boil gravity
-            target_post_boil = getattr(item.recipe, 'post_boil_gravity', None) if item.recipe else None
+            target_post_boil = item.recipe.post_boil_gravity
             if target_post_boil is not None:
                 delta = item.measured_post_boil_gravity - target_post_boil
                 brew_measurements.append(f"Post-Boil Gravity: {item.measured_post_boil_gravity} ({delta:+.3f})")
@@ -744,7 +744,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_og is not None:
             # Compare to recipe OG
-            target_og = getattr(item.recipe, 'og', None) if item.recipe else None
+            target_og = item.recipe.og
             if target_og is not None:
                 delta = item.measured_og - target_og
                 brew_measurements.append(f"Measured OG: {item.measured_og} ({delta:+.3f})")
@@ -753,7 +753,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_batch_size is not None:
             # Compare to recipe batch size
-            target_batch_size = getattr(item.recipe, 'batch_size', None) if item.recipe else None
+            target_batch_size = item.recipe.batch_size
             if target_batch_size is not None:
                 delta = item.measured_batch_size - target_batch_size
                 brew_measurements.append(f"Batch Size: {item.measured_batch_size}L ({delta:+.2f}L)")
@@ -772,7 +772,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         fermentation_measurements = []
         if item.measured_fg is not None:
             # Compare to recipe FG
-            target_fg = getattr(item.recipe, 'fg', None) if item.recipe else None
+            target_fg = item.recipe.fg
             if target_fg is not None:
                 delta = item.measured_fg - target_fg
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg} ({delta:+.3f})")
@@ -781,7 +781,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_abv is not None:
             # Compare to recipe ABV
-            target_abv = getattr(item.recipe, 'abv', None) if item.recipe else None
+            target_abv = item.recipe.abv
             if target_abv is not None:
                 delta = item.measured_abv - target_abv
                 fermentation_measurements.append(f"Measured ABV: {item.measured_abv}% ({delta:+.2f}%)")
@@ -790,7 +790,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_attenuation is not None:
             # Compare to recipe attenuation
-            target_attenuation = getattr(item.recipe, 'attenuation', None) if item.recipe else None
+            target_attenuation = item.recipe.attenuation
             if target_attenuation is not None:
                 delta = item.measured_attenuation - target_attenuation
                 fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}% ({delta:+.2f}%)")
@@ -802,7 +802,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_efficiency is not None:
             # Compare to recipe brewhouse efficiency
-            target_efficiency = getattr(item.recipe, 'efficiency', None) if item.recipe else None
+            target_efficiency = item.recipe.efficiency
             if target_efficiency is not None:
                 delta = item.measured_efficiency - target_efficiency
                 fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}% ({delta:+.2f}%)")
@@ -811,7 +811,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         
         if item.measured_mash_efficiency is not None:
             # Compare to recipe mash efficiency
-            target_mash_eff = getattr(item.recipe, 'mash_efficiency', None) if item.recipe else None
+            target_mash_eff = item.recipe.mash_efficiency
             if target_mash_eff is not None:
                 delta = item.measured_mash_efficiency - target_mash_eff
                 fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}% ({delta:+.2f}%)")
@@ -858,12 +858,10 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
                 device_type = device.get('type', 'N/A')
                 formatted_response += f"- {device_name} ({device_type})\n"
         
-        # Add recipe details if available
-        if item.recipe:
-            formatted_response += "\n\n" + "="*50 + "\n"
-            formatted_response += "RECIPE DETAILS\n"
-            formatted_response += "="*50 + "\n\n"
-            formatted_response += format_recipe_details(item.recipe)
+        formatted_response += "\n\n" + "="*50 + "\n"
+        formatted_response += "RECIPE DETAILS\n"
+        formatted_response += "="*50 + "\n\n"
+        formatted_response += format_recipe_details(item.recipe)
         
         # Add batch metadata
         formatted_response += "\n\nBatch Metadata:\n--------------\n"
@@ -1226,8 +1224,7 @@ Completed: {'Yes' if tracker.completed else 'No'} | Notifications: {'On' if trac
                 step_name = step.name if step.name else f"{step.type.title()} Step"
                 formatted_response += f"  {step_icon} {step_name}"
                 
-                if step.time is not None:
-                    formatted_response += f" @ {step.time / 60:g} min"
+                formatted_response += f" @ {step.time / 60:g} min"
                 if step.value is not None:
                     formatted_response += f" ({step.value}°C)"
                 formatted_response += "\n"

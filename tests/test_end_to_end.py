@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import runpy
 import sys
 from unittest.mock import AsyncMock, Mock
 
@@ -30,7 +31,7 @@ def test_http_entry_point(monkeypatch):
     run = Mock()
     monkeypatch.setattr(http_runner.uvicorn, "run", run)
     monkeypatch.setattr(sys, "argv", ["http_runner.py"])
-    http_runner.main()
+    runpy.run_path(http_runner.__file__, run_name="__main__")
     assert run.call_args.kwargs["host"] == "127.0.0.1"
     assert run.call_args.kwargs["port"] == 8000
     assert not run.call_args.kwargs["access_log"]
@@ -49,6 +50,17 @@ def test_stdio_debug(monkeypatch, capsys):
     assert os.environ["BREWFATHER_MCP_DEBUG"] == "1"
     assert not capsys.readouterr().out
     run.assert_awaited_once()
+
+
+def test_stdio_entry_point_defaults_to_no_capture(monkeypatch, capsys):
+    monkeypatch.delenv("BREWFATHER_MCP_DEBUG", raising=False)
+    monkeypatch.setattr(sys, "argv", ["brewfather-mcp"])
+    run = AsyncMock()
+    monkeypatch.setattr(server.mcp, "run_stdio_async", run)
+    runpy.run_path(main.__file__, run_name="__main__")
+    run.assert_awaited_once()
+    assert "BREWFATHER_MCP_DEBUG" not in os.environ
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.asyncio
@@ -309,7 +321,8 @@ async def test_tracker_and_sensors(client, respx_mock):
                 "value": 65,
                 "description": "Hold",
                 "tooltip": "Rest",
-            }
+            },
+            {"type": "event", "name": "Add hops", "time": 0},
         ],
     }
     respx_mock.get(url + "/brewtracker").mock(
@@ -327,6 +340,8 @@ async def test_tracker_and_sensors(client, respx_mock):
     assert all(
         x in text for x in ["60 min", "PAUSED", "1 min", "65.0°C", "Hold", "Rest"]
     )
+    assert "Add hops @ 0 min\n" in text
+    assert text.count("📝") == text.count("💡") == 1
     text = await server.get_batch_brewtracker("b")
     assert "1/0" not in text and "Stage 2 of 1" not in text
     reading = {
@@ -382,6 +397,8 @@ async def test_tracker_and_sensors(client, respx_mock):
         ("get_batch_brewtracker", "batch_id"),
         ("get_recipe_detail", "recipe_id"),
         ("get_hop_detail", "identifier"),
+        ("get_fermentable_detail", "identifier"),
+        ("get_yeast_detail", "identifier"),
     ],
 )
 async def test_malformed_ids_never_sent(client, respx_mock, name, key):
@@ -389,3 +406,62 @@ async def test_malformed_ids_never_sent(client, respx_mock, name, key):
         with pytest.raises(ToolError, match="Invalid resource ID"):
             await server.mcp.call_tool(name, {key: value})
     assert not respx_mock.calls
+
+
+@pytest.mark.asyncio
+async def test_measurements_without_recipe_targets(client, respx_mock):
+    batch = dict(BATCH, recipe={"_id": "r", "name": "Untargeted"})
+    respx_mock.get(f"{BASE_URL}/batches/b").respond(200, json=batch)
+    text = await server.read_batch_detail("b")
+    lines = set(text.splitlines())
+    assert {
+        "- Mash pH: 5.3",
+        "- Pre-Boil Gravity: 1.04",
+        "- Boil Size: 24.0L",
+        "- Post-Boil Gravity: 1.06",
+        "- Measured OG: 1.06",
+        "- Batch Size: 19.0L",
+        "- Measured FG: 1.015",
+        "- Measured ABV: 6.0%",
+        "- Measured Attenuation: 81.0%",
+        "- Overall Efficiency: 75.0%",
+        "- Mash Efficiency: 79.0%",
+    } <= lines
+    assert "Recipe: Untargeted" in text
+
+
+@pytest.mark.asyncio
+async def test_last_reading_only_handles_not_found_as_missing(client, respx_mock):
+    url = f"{BASE_URL}/batches/b/readings/last"
+    respx_mock.get(url).mock(
+        side_effect=[
+            httpx.Response(200, json={"type": "manual", "time": 1000, "ph": 4.2}),
+            httpx.Response(403),
+        ]
+    )
+    text = await server.get_batch_last_reading("b")
+    assert "pH: 4.2" in text
+    assert "Temperature:" not in text and "Battery" not in text
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await server.get_batch_last_reading("b")
+    assert error.value.response.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "data,expected,absent",
+    [
+        ([{"ph": 5}, {"temp": 10, "sg": 1.05}, {"ph": 4}], "pH 4", "TREND ANALYSIS"),
+        ([{"sg": 1.05}, {}, {"sg": 1.01}], "Falling (-0.0400)", "Temperature:"),
+        ([{"temp": 20}, {}, {"temp": 20.5}], "Stable (+0.5°C)", "Specific Gravity:"),
+    ],
+)
+async def test_summary_only_compares_present_endpoints(
+    client, respx_mock, data, expected, absent
+):
+    rows = [
+        dict(values, time=i * 1000, type="manual") for i, values in enumerate(data, 1)
+    ]
+    respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    summary = await server.get_batch_readings_summary("b")
+    assert expected in summary and absent not in summary

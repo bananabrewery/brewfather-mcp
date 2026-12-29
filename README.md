@@ -359,12 +359,14 @@ Run the following checks from the repository root. Tests set dummy credentials, 
 uv sync --locked
 uv run --locked ruff check
 PYTHONPATH=src uv run --locked python scripts/benchmark_phase10.py
-uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
+uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=100
 uv build --wheel
 uv audit --locked
 ```
 
-The coverage threshold combines statements and branches. The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
+CI requires 100% statement and branch coverage under `src/`. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
+
+The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
 
 ```bash
 docker build -t brewfather-mcp:ci .

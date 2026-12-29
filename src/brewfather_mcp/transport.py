@@ -149,7 +149,8 @@ class BrewfatherTransport:
     async def request(self, method: str, url: str, **kwargs) -> httpx.Response:
         self.require(method)
         async with self.session() as client:
-            for attempt in range(2):
+            can_retry = method == "GET"
+            while True:
                 self._reserve()
                 if method == "GET":
                     response = await client.request(method, url, **kwargs)
@@ -167,7 +168,7 @@ class BrewfatherTransport:
                     return response.raise_for_status()
                 delay = retry_delay(response.headers.get("Retry-After"))
                 self._blocked_until = max(self._blocked_until, time.monotonic() + delay)
-                if method != "GET" or attempt or delay > self.MAX_RETRY_WAIT:
+                if not can_retry or delay > self.MAX_RETRY_WAIT:
                     raise RateLimitError(delay)
+                can_retry = False
                 await asyncio.sleep(delay)
-        raise AssertionError("unreachable")

@@ -94,6 +94,9 @@ async def test_zero_filter_skips_nonmatching_pages(respx_mock):
 @pytest.mark.parametrize("name,params", [
     ("list_recipes", {"include": ["name"], "complete": True}),
     ("list_batches", {"status": "Invalid"}),
+    ("list_hops", {"limit": -1}),
+    ("inventory_summary", {"limit": 0}),
+    ("get_batch_readings_summary", {"batch_id": "b", "limit": 0}),
     ("list_batches", {"order_by_direction": "backwards"}),
     ("list_hops", {"inventory_exists": True, "inventory_negative": True}),
     ("list_yeasts", {"inventory_zero": True, "inventory_negative": True}),
@@ -105,6 +108,12 @@ async def test_zero_filter_skips_nonmatching_pages(respx_mock):
 async def test_invalid_queries(name, params, respx_mock):
     with pytest.raises(ToolError):
         await call(name, **params)
+    assert not respx_mock.calls
+
+
+async def test_empty_batch_patch_never_sent(client, respx_mock):
+    with pytest.raises(ValueError, match="No update parameters"):
+        await client.update_batch_detail("b", {})
     assert not respx_mock.calls
 
 
@@ -121,6 +130,7 @@ async def test_update_batch_explicit_null_and_omissions(respx_mock):
 
 
 @pytest.mark.parametrize("patch", [
+    {"carbonationTemp": -50.1}, {"measuredMashPh": -0.1},
     {"status": "Unknown"}, {"status": None}, {"measuredMashPh": 14.1},
     {"measuredFirstWortGravity": 0}, {"measuredPostBoilGravity": 2},
     {"measuredPreBoilGravity": 0.099}, {"measuredOg": True}, {"measuredFg": -1},
@@ -150,6 +160,8 @@ async def test_readings_original_fields_and_filters(respx_mock):
     assert json.loads(await call("get_batch_readings", **filters)) == [rows[1], rows[0]]
     assert json.loads(await call("get_batch_readings", limit=1, **filters)) == [rows[0]]
     assert "Matching readings: 2" in await call("get_batch_readings_summary", **filters)
+    window = await server.get_batch_readings("b", start_time="2000", end_time="2500")
+    assert json.loads(window) == [rows[1], rows[3]]
     assert all(not call.request.url.params for call in route.calls)
 
 

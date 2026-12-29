@@ -100,6 +100,11 @@ async def test_explicit_replacement_and_partial_patch(respx_mock):
     ("create_recipe", {"recipe": {"name": "  "}}),
     ("create_recipe", {"recipe": {"name": "IPA", "batchSize": 0.1}}),
     ("create_recipe", {"recipe": {"name": "IPA", "efficiency": 101}}),
+    ("create_recipe", {"recipe": {"name": "IPA", "efficiency": 34.99}}),
+    ("create_recipe", {"recipe": {"name": "IPA", "mashEfficiency": -1}}),
+    ("create_recipe", {"recipe": {"name": "IPA", "boilTime": -1}}),
+    ("create_recipe", {"recipe": {"name": "IPA", "boilSize": -1}}),
+    ("create_recipe", {"recipe": {"name": "IPA", "type": "Unknown"}}),
     ("update_recipe", {"recipe_id": "id", "changes": {"hops": []}}),
     ("update_recipe", {"recipe_id": "id", "changes": {"miscs": None}}),
     ("update_recipe", {"recipe_id": "id", "changes": {"_rev": "r", "data": {}}}),
@@ -110,6 +115,11 @@ async def test_explicit_replacement_and_partial_patch(respx_mock):
     ("create_hop", {"item": {"name": "Citra", "inventory_adjust": 5}}),
     ("create_yeast", {"item": {"name": "Y", "inventory": True}}),
     ("create_misc", {"item": {"inventory": 10}}),
+    ("create_misc", {"item": {}}),
+    ("create_fermentable", {"item": {"name": "Malt", "color": -1}}),
+    ("create_yeast", {"item": {"name": "Ale", "attenuation": 101}}),
+    ("create_hop", {"item": {"name": "Citra", "alpha": -1}}),
+    ("update_hop", {"item_id": "x", "changes": {"_id": "y", "updatedAt": "ignored"}}),
     ("update_hop", {"item_id": "../x", "changes": {"inventory": 0}}),
     ("update_hop", {"item_id": "x", "changes": {"inventory": 0, "inventory_adjust": 1}}),
     ("update_misc", {"item_id": "x", "changes": {"inventory": "1kg"}}),
@@ -153,3 +163,34 @@ async def test_append_after_clearing_list(respx_mock):
     additions = {"hops": [{"name": "Citra", "amount": 25}]}
     await call("update_recipe", recipe_id="r", append_ingredients=additions)
     assert body(patch) == additions
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"amount": -0.1},
+        {"time": -1},
+        {"timeUnit": "hours"},
+        {"alpha": 100.1},
+        {"name": "   "},
+    ],
+)
+async def test_invalid_ingredient_rejected_before_read_or_write(invalid, respx_mock):
+    additions = {"hops": [{"name": "Citra", **invalid}]}
+    with pytest.raises(ToolError):
+        await call("update_recipe", recipe_id="r", append_ingredients=additions)
+    assert not respx_mock.calls
+
+
+async def test_recipe_limits_preserve_zero_and_fractional_values(respx_mock):
+    route = respx_mock.post(f"{BASE_URL}/recipes").respond(201, json={"id": "r"})
+    recipe = {
+        "name": "Small",
+        "batchSize": 0.5,
+        "efficiency": 35,
+        "boilTime": 0,
+        "mashEfficiency": 100,
+        "hops": [{"name": "A", "time": 0, "amount": 0.1, "alpha": 0}],
+    }
+    await call("create_recipe", recipe=recipe)
+    assert body(route) == recipe

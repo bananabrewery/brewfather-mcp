@@ -2,13 +2,18 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.formatter import format_recipe_details
 from brewfather_mcp.types import Batch, BatchDetail, Hop, RecipeDetail, YeastDetail
-from brewfather_mcp.types.batch import BatchMeasurement
-from brewfather_mcp.types.brewtracker import BatchReadingsList, LastReading
+from brewfather_mcp.types.batch import BatchMeasurement, BatchStatus
+from brewfather_mcp.types.brewtracker import (
+    BatchReadingsList,
+    BrewTrackerStep,
+    LastReading,
+)
 
 
 @pytest.fixture
@@ -115,3 +120,75 @@ async def test_summary_partial_failure(client, respx_mock):
     text = await server.inventory_summary()
     assert "Hops: unavailable (HTTP 503)" in text
     assert text.count("No positive stock") == 3
+
+
+def test_response_models_reject_invalid_required_fields():
+    with pytest.raises(ValueError):
+        BatchStatus(42)
+    with pytest.raises(ValidationError, match="recipe"):
+        BatchDetail.model_validate({"_id": "b", "recipe": None})
+    with pytest.raises(ValidationError, match="time"):
+        BrewTrackerStep.model_validate({"type": "event"})
+
+
+def test_recipe_with_partial_schedules_and_calculations():
+    recipe = RecipeDetail.model_validate(
+        {
+            "_id": "r",
+            "name": "IPA",
+            "rbRatio": 0,
+            "fermentables": [{"name": "Malt", "amount": 2}],
+            "hops": [{"name": "Citra", "amount": 20}],
+            "mash": {
+                "name": "Mash",
+                "steps": [{"type": "Infusion", "stepTemp": 65, "stepTime": 30}],
+            },
+            "fermentation": {
+                "name": "Cool",
+                "steps": [
+                    {"type": "Cold Crash", "stepTime": 2, "stepTemp": 4, "ramp": 0.5}
+                ],
+            },
+        }
+    )
+    text = format_recipe_details(recipe)
+    assert "Malt: 2.0 kg (N/A) - N/A\n" in text
+    assert "Citra: 20.0 g (N/A AA) - N/A\n" in text
+    assert "65.0°C for 30 min\n" in text
+    assert "4.0°C for 2 days (ramp: 0.5 days)" in text
+    assert "RB Ratio: 0.0" in text
+    assert all(
+        label not in text
+        for label in ["Water Profile:", "Total Gravity:", "Extra Gravity:"]
+    )
+
+
+def test_empty_water_adjustments_do_not_invent_salt_amounts():
+    recipe = RecipeDetail.model_validate(
+        {"_id": "r", "name": "Pale", "water": {"mashAdjustments": {}}}
+    )
+    text = format_recipe_details(recipe)
+    assert "Water Profile:" in text and "Mash Adjustments" not in text
+
+
+@pytest.mark.asyncio
+async def test_summary_separates_invalid_records_and_unreachable_categories(
+    client, respx_mock, caplog
+):
+    base = f"{BASE_URL}/inventory"
+    respx_mock.get(f"{base}/fermentables").respond(
+        200, json=[{"_id": "m", "name": "Malt", "inventory": 2}]
+    )
+    respx_mock.get(f"{base}/hops").respond(
+        200, json=[{"_id": "h", "name": "private name", "inventory": "bad"}]
+    )
+    respx_mock.get(f"{base}/yeasts").mock(
+        side_effect=httpx.ReadTimeout("private timeout")
+    )
+    respx_mock.get(f"{base}/miscs").respond(200, json=[])
+    text = await server.inventory_summary()
+    assert "Name: Malt" in text and "2.0 kg" in text
+    assert "Hops: unavailable (invalid API response)" in text
+    assert "Yeasts: unavailable (request failed)" in text
+    assert text.count("No positive stock") == 1
+    assert "private" not in text + caplog.text

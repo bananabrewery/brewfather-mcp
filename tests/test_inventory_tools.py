@@ -439,11 +439,15 @@ async def test_valuation_reveals_partial_totals(session, respx_mock):
         ("check_recipe_inventory", {"recipe_id": "../a"}),
         ("check_recipe_inventory", {"recipe_id": "r", "batches": True}),
         ("check_recipe_inventory", {"recipe_id": "r", "batches": 0}),
+        ("check_recipe_inventory", {"recipe_id": "r", "batches": 101}),
+        ("generate_shopping_list", {"recipe_ids": ["r"] * 101}),
         ("generate_shopping_list", {"recipe_ids": ["ok", "bad/path"]}),
         ("generate_shopping_list", {"recipe_ids": []}),
         ("generate_shopping_list", {"recipe_ids": ["r"], "multiplier": 2}),
         ("inventory_valuation", {"category": "unknown"}),
         ("inventory_expiration_report", {"days": -1}),
+        ("inventory_expiration_report", {"days": 3651}),
+        ("find_brewable_recipes", {"start_after": "bad/id"}),
         ("inventory_expiration_report", {"as_of": "2026-02-31"}),
         ("find_brewable_recipes", {"limit": 101}),
         ("find_brewable_recipes", {"limit": 0}),
@@ -575,3 +579,13 @@ async def test_cached_single_page_cannot_truncate_a_report(session, client, resp
     assert report["total_value"] == "55" and report["positive_items"] == 51
     assert route.calls[0].request.url == route.calls[1].request.url
     assert route.call_count == 3
+
+
+async def test_planning_accepts_maximum_batch_count(session, respx_mock):
+    detail = recipe(respx_mock, "r", hops=[{"name": "Citra", "amount": 10}])
+    stock = inventory(respx_mock, "hops", {"_id": "h", "name": "Citra", "inventory": 900})
+    check = await call(session, "check_recipe_inventory", recipe_id="r", batches=100)
+    shopping = await call(session, "generate_shopping_list", recipe_ids=["r"] * 100)
+    assert shopping["items"] == check["requirements"]
+    assert shopping["items"][0]["to_buy"] == "100"
+    assert detail.call_count == stock.call_count == 1

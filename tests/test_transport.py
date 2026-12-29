@@ -6,6 +6,7 @@ from email.utils import formatdate
 import httpx
 import pytest
 
+from brewfather_mcp import api, server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.transport import AccessMode, RateLimitError, retry_delay
 
@@ -35,6 +36,17 @@ asyncio.run(check())
     assert deletes == (expected if mode == "full" else set())
     writes = {name for name in names if name.startswith(("create_", "update_"))}
     assert len(writes) == (0 if mode == "readonly" else 15)
+
+
+@pytest.mark.asyncio
+async def test_readonly_skips_write_registration(monkeypatch):
+    monkeypatch.setattr(server.brewfather_client.transport, "mode", AccessMode.READONLY)
+
+    @server.write_tool()
+    async def blocked_write():
+        return "blocked"
+
+    assert blocked_write.__name__ not in {tool.name for tool in await server.mcp.list_tools()}
 
 
 def test_modes(monkeypatch):
@@ -70,6 +82,8 @@ def test_retry_delay(monkeypatch):
     monkeypatch.setattr("time.time", lambda: 1000)
     assert retry_delay(formatdate(1020, usegmt=True)) == 20
     assert retry_delay("13") == 13
+    assert retry_delay("Thu, 01 Jan 1970 00:17:00") == 20
+    assert retry_delay("9" * 400) == 60
     assert retry_delay("invalid") == retry_delay(None) == 60
 
 
@@ -85,6 +99,14 @@ async def test_retry_get_once(respx_mock):
             assert reused is pool
         assert not (await client.get_recipes_list()).root
     assert pool.is_closed
+    assert route.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_second_429_stops_get_retries(respx_mock):
+    route = respx_mock.get(f"{BASE_URL}/recipes").respond(429, headers={"Retry-After": "0"})
+    with pytest.raises(RateLimitError):
+        await BrewfatherClient().get_recipes_list()
     assert route.call_count == 2
 
 
@@ -140,6 +162,20 @@ def test_missing_credentials(monkeypatch, variable):
     monkeypatch.setenv(variable, "  ")
     with pytest.raises(ValueError, match="Missing Brewfather"):
         BrewfatherClient()
+
+
+@pytest.mark.asyncio
+async def test_stdio_captures_go_to_project_root(monkeypatch, tmp_path, respx_mock):
+    src = tmp_path / "src"
+    src.mkdir()
+    monkeypatch.chdir(src)
+    monkeypatch.setattr(api, "__file__", str(src / "brewfather_mcp" / "api.py"))
+    monkeypatch.setenv("BREWFATHER_MCP_DEBUG", "1")
+    respx_mock.get(f"{BASE_URL}/recipes").respond(200, json=[])
+    await BrewfatherClient().get_recipes_list()
+    (capture,) = (tmp_path / "debug").glob("recipes-*.json")
+    assert capture.read_bytes() == b"[]"
+    assert not (src / "debug").exists()
 
 
 @pytest.mark.asyncio
