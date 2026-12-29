@@ -1,6 +1,7 @@
 from enum import StrEnum, auto
-from pydantic import BaseModel, Field, BeforeValidator
 from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, Field
 
 from ..utils import convert_timestamp_to_iso8601
 

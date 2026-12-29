@@ -1,8 +1,10 @@
 from typing import List
+
 from pydantic import BaseModel, Field, RootModel
 
 from .base import ReadEnum, VersionedModel
 from .inventory import InventoryDate, InventoryItem
+
 
 class MiscUse(ReadEnum):
     MASH = "Mash"
@@ -83,9 +85,8 @@ class MiscDetail(Misc, VersionedModel):
 
 class RecipeMisc(MiscBase):
     """Miscellaneous ingredient in a recipe context"""
-    # Recipe-specific required fields
-    amount: float
-    use: MiscUse
+    amount: float | None = None
+    use: MiscUse | None = None
     unit: str | None = None
     
     # Timing

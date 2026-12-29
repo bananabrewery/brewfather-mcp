@@ -1,4 +1,5 @@
 from typing import List
+
 from pydantic import BaseModel, Field, RootModel
 
 from .base import ReadEnum, VersionedModel
@@ -18,7 +19,7 @@ class YeastBase(BaseModel):
     Core yeast fields present in all contexts.
     """
     name: str
-    type: str  # "Ale", "Lager", "Wheat", etc.
+    type: str | None = None  # "Ale", "Lager", "Wheat", etc.
     attenuation: float | None = None # Percentage (may be 0-100 or 0-1?)
 
     model_config = {
@@ -94,7 +95,6 @@ class YeastDetail(Yeast, VersionedModel):
 
 class RecipeYeast(YeastBase):
     """Yeast in a recipe context"""
-    # Recipe-specific required fields
     amount: float | None = None
     
     # Laboratory and product info

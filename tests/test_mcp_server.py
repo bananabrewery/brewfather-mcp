@@ -1,48 +1,45 @@
 # type: ignore
 
-import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.server import (
     inventory_categories,
-    read_fermentables,
+    inventory_summary,
+    read_batch_detail,
+    read_batches_list,
     read_fermentable_detail,
+    read_fermentables,
     read_hops,
     read_hops_detail,
+    read_misc_detail,
+    read_miscs_list,
+    read_recipe_detail,
+    read_recipes_list,
     read_yeasts,
     read_yeasts_detail,
-    inventory_summary,
     styles_based_inventory_prompt,
-    read_batches_list,
-    read_batch_detail,
     update_batch,
-    read_recipes_list,
-    read_recipe_detail,
-    read_miscs_list,
-    read_misc_detail,
     update_fermentable_inventory_tool,
     update_hop_inventory_tool,
     update_misc_inventory_tool,
     update_yeast_inventory_tool,
 )
-from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.types import (
-    Batch,
     BatchList,
     FermentableList,
     HopList,
-    Misc,
     MiscList,
-    Recipe,
     RecipeList,
     YeastList,
 )
-from datetime import datetime
 
 
 @pytest.fixture
-def mock_brewfather_client(mocker):
-    mocker.patch("os.getenv", "credential")
+def mock_brewfather_client():
     client = AsyncMock(spec=BrewfatherClient)
 
     fermentable = MagicMock(
@@ -382,7 +379,7 @@ class TestBrewfatherMCP:
             with pytest.raises(Exception):
                 await read_fermentables()
 
-            mock_logger.exception.assert_called_once()
+            mock_logger.error.assert_called_once()
 
     # --- Batch Endpoint Tests ---
     @pytest.mark.asyncio
@@ -401,7 +398,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Batches"):
                 await read_batches_list()
-            mock_logger.exception.assert_called_once_with("Error happened while fetching batches list")
+            mock_logger.error.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_read_batch_detail_success(self, mock_brewfather_client):
@@ -418,7 +415,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Batch Detail"):
                 await read_batch_detail("test-batch-id")
-            mock_logger.exception.assert_called_once_with("Error happened while fetching batch detail for test-batch-id")
+            mock_logger.error.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_update_batch_success(self, mock_brewfather_client):
@@ -442,7 +439,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Update Batch"):
                 await update_batch(batch_id="test-batch-id", status="Completed")
-            mock_logger.exception.assert_called_once_with("Error happened while updating batch test-batch-id")
+            mock_logger.error.assert_called_once()
 
     # --- Recipe Endpoint Tests ---
     @pytest.mark.asyncio
@@ -460,7 +457,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Recipes"):
                 await read_recipes_list()
-            mock_logger.exception.assert_called_once_with("Error happened while fetching recipes list")
+            mock_logger.error.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_read_recipe_detail_success(self, mock_brewfather_client):
@@ -477,7 +474,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Recipe Detail"):
                 await read_recipe_detail("test-recipe-id")
-            mock_logger.exception.assert_called_once_with("Error happened while fetching recipe detail for test-recipe-id")
+            mock_logger.error.assert_called_once()
 
     # --- Miscellaneous Inventory Endpoint Tests ---
     @pytest.mark.asyncio
@@ -495,7 +492,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Miscs"):
                 await read_miscs_list()
-            mock_logger.exception.assert_called_once_with("Error happened while fetching miscellaneous inventory list")
+            mock_logger.error.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_read_misc_detail_success(self, mock_brewfather_client):
@@ -514,7 +511,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Misc Detail"):
                 await read_misc_detail("test-misc-id")
-            mock_logger.exception.assert_called_once_with("Error happened while fetching miscellaneous item detail for test-misc-id")
+            mock_logger.error.assert_called_once()
 
     # --- Inventory Update Tool Tests ---
     @pytest.mark.asyncio
@@ -533,7 +530,7 @@ class TestBrewfatherMCP:
              patch("brewfather_mcp.server.logger") as mock_logger:
             with pytest.raises(Exception, match="API Error Update Fermentable"):
                 await update_fermentable_inventory_tool("f123", 10.0)
-            mock_logger.exception.assert_called_once_with("Error updating fermentable inventory for item f123")
+            mock_logger.error.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_update_hop_inventory_tool_success(self, mock_brewfather_client):

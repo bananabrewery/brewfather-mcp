@@ -1,6 +1,6 @@
 import asyncio
-from collections.abc import Coroutine
 import typing
+from collections.abc import Coroutine
 from datetime import datetime
 from itertools import batched
 
@@ -44,7 +44,4 @@ async def get_in_batches[TReturn: "InventoryItem", TIterable: "InventoryItem"](
 
 
 def empty_if_null(s: AnyType | None) -> str:
-    if s is None:
-        return ""
-    else:
-        return s
+    return "" if s is None else str(s)

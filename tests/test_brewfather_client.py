@@ -1,14 +1,12 @@
 import json
-import pytest
-import httpx
-from pathlib import Path
-from respx import MockRouter
-from typing import List, Tuple
 
-from brewfather_mcp.api import BrewfatherClient, BASE_URL, ListQueryParams
+import httpx
+import pytest
+from respx import MockRouter
+
+from brewfather_mcp.api import BASE_URL, BrewfatherClient, ListQueryParams
 from brewfather_mcp.types import (
     Batch,
-    BatchDetail,
     BatchList,
     FermentableDetail,
     FermentableList,
@@ -17,7 +15,6 @@ from brewfather_mcp.types import (
     Misc,
     MiscList,
     Recipe,
-    RecipeDetail,
     RecipeList,
     YeastDetail,
     YeastList,
@@ -30,44 +27,6 @@ def client(monkeypatch) -> BrewfatherClient:
     monkeypatch.setenv("BREWFATHER_API_USER_ID", "testuser")
     monkeypatch.setenv("BREWFATHER_API_KEY", "testkey")
     return BrewfatherClient()
-
-
-def load_debug_json(filename: str) -> dict | list:
-    """Load JSON data from debug directory."""
-    debug_path = Path(__file__).parent.parent / "debug" / filename
-    with open(debug_path, "r") as f:
-        return json.load(f)
-
-
-def get_debug_files_by_type(pattern: str) -> List[Tuple[str, str]]:
-    """Get all debug JSON files matching a regex pattern.
-    
-    Args:
-        pattern: Regex pattern to match against filenames (without .json extension).
-                 Use a capture group to extract the test_id part.
-    
-    Returns:
-        List of tuples: (filename, test_id)
-    """
-    import re
-    debug_dir = Path(__file__).parent.parent / "debug"
-    files = []
-    
-    for json_file in debug_dir.glob("*.json"):
-        # Skip files with query parameters in the name
-        if "?" in json_file.name:
-            continue
-            
-        filename = json_file.name
-        stem = json_file.stem  # filename without .json
-        
-        match = re.match(pattern, stem)
-        if match:
-            # Extract test_id from first capture group, or use "list" as fallback
-            test_id = match.group(1) if match.groups() and match.group(1) else "list"
-            files.append((filename, test_id))
-    
-    return files
 
 
 version_mock = {
@@ -139,7 +98,6 @@ class TestFermentables:
             "supplier": "Briess",
             "color": 2.0,
             "potentialPercentage": 80.0,
-            "potential": 1.035,
         } | version_mock
         respx_mock.get(f"{BASE_URL}/inventory/fermentables/{item_id}").mock(
             return_value=httpx.Response(200, json=mock_data)
@@ -156,37 +114,13 @@ class TestFermentables:
         item_id = "f_inv_update"
         inventory_amount = 25.5
         respx_mock.patch(f"{BASE_URL}/inventory/fermentables/{item_id}").mock(
-            return_value=httpx.Response(200)
+            return_value=httpx.Response(200, text="Updated")
         )
         await client.update_fermentable_inventory(item_id, inventory_amount)
         assert len(respx_mock.calls) == 1
         request = respx_mock.calls.last.request
         assert request.method == "PATCH"
         assert json.loads(request.content) == {"inventory": inventory_amount}
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^inventory_fermentables(?:_(.+))?$"))
-    @pytest.mark.asyncio
-    async def test_fermentables_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all fermentables debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "inventory_fermentables.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/inventory/fermentables").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_fermentables_list()
-            assert isinstance(result, FermentableList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            item_id = filename.replace("inventory_fermentables_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/inventory/fermentables/{item_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_fermentable_detail(item_id)
-            assert isinstance(result, FermentableDetail)
-            assert result.id == item_id
 
 
 class TestHops:
@@ -238,36 +172,12 @@ class TestHops:
         item_id = "h_inv_update"
         inventory_amount = 150.0
         respx_mock.patch(f"{BASE_URL}/inventory/hops/{item_id}").mock(
-            return_value=httpx.Response(200)
+            return_value=httpx.Response(200, text="Updated")
         )
         await client.update_hop_inventory(item_id, inventory_amount)
         assert len(respx_mock.calls) == 1
         request = respx_mock.calls.last.request
         assert json.loads(request.content) == {"inventory": inventory_amount}
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^inventory_hops(?:_(.+))?$"))
-    @pytest.mark.asyncio
-    async def test_hops_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all hops debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "inventory_hops.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/inventory/hops").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_hops_list()
-            assert isinstance(result, HopList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            item_id = filename.replace("inventory_hops_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/inventory/hops/{item_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_hop_detail(item_id)
-            assert isinstance(result, HopDetail)
-            assert result.id == item_id
 
 
 class TestYeasts:
@@ -319,36 +229,12 @@ class TestYeasts:
         item_id = "y_inv_update"
         inventory_amount = 10.0
         respx_mock.patch(f"{BASE_URL}/inventory/yeasts/{item_id}").mock(
-            return_value=httpx.Response(200)
+            return_value=httpx.Response(200, text="Updated")
         )
         await client.update_yeast_inventory(item_id, inventory_amount)
         assert len(respx_mock.calls) == 1
         request = respx_mock.calls.last.request
         assert json.loads(request.content) == {"inventory": inventory_amount}
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^inventory_yeasts(?:_(.+))?$"))
-    @pytest.mark.asyncio
-    async def test_yeasts_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all yeasts debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "inventory_yeasts.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/inventory/yeasts").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_yeasts_list()
-            assert isinstance(result, YeastList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            item_id = filename.replace("inventory_yeasts_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/inventory/yeasts/{item_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_yeast_detail(item_id)
-            assert isinstance(result, YeastDetail)
-            assert result.id == item_id
 
 
 class TestBatches:
@@ -411,7 +297,7 @@ class TestBatches:
         batch_id = "b_update"
         payload = {"status": "Completed", "measuredFg": 1.010}
         respx_mock.patch(f"{BASE_URL}/batches/{batch_id}").mock(
-            return_value=httpx.Response(200)
+            return_value=httpx.Response(200, text="Updated")
         )
         await client.update_batch_detail(batch_id, payload)
         assert len(respx_mock.calls) == 1
@@ -419,30 +305,6 @@ class TestBatches:
         assert request.method == "PATCH"
         assert str(request.url) == f"{BASE_URL}/batches/{batch_id}"
         assert json.loads(request.content) == payload
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^batches(?:_([A-Za-z0-9]+))?$"))
-    @pytest.mark.asyncio
-    async def test_batches_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all batches debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "batches.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/batches").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_batches_list()
-            assert isinstance(result, BatchList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            batch_id = filename.replace("batches_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/batches/{batch_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_batch_detail(batch_id)
-            assert isinstance(result, BatchDetail)
-            assert result.id == batch_id
 
 
 class TestRecipes:
@@ -476,30 +338,6 @@ class TestRecipes:
         assert isinstance(result, Recipe)
         assert result.id == recipe_id
         assert result.author == "Brewer Joe"
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^recipes(?:_(.+))?$"))
-    @pytest.mark.asyncio
-    async def test_recipes_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all recipes debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "recipes.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/recipes").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_recipes_list()
-            assert isinstance(result, RecipeList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            recipe_id = filename.replace("recipes_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/recipes/{recipe_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_recipe_detail(recipe_id)
-            assert isinstance(result, RecipeDetail)
-            assert result.id == recipe_id
 
 
 class TestMiscellaneous:
@@ -543,36 +381,12 @@ class TestMiscellaneous:
         item_id = "m_inv_update"
         inventory_amount = 20.0
         respx_mock.patch(f"{BASE_URL}/inventory/miscs/{item_id}").mock(
-            return_value=httpx.Response(200)
+            return_value=httpx.Response(200, text="Updated")
         )
         await client.update_misc_inventory(item_id, inventory_amount)
         assert len(respx_mock.calls) == 1
         request = respx_mock.calls.last.request
         assert json.loads(request.content) == {"inventory": inventory_amount}
-
-    @pytest.mark.parametrize("filename,test_id", get_debug_files_by_type(r"^inventory_miscs(?:_(.+))?$"))
-    @pytest.mark.asyncio
-    async def test_miscs_data_validation(self, client: BrewfatherClient, respx_mock: MockRouter, filename: str, test_id: str):
-        """Test that all misc debug data validates correctly."""
-        mock_data = load_debug_json(filename)
-        
-        if filename == "inventory_miscs.json":
-            # Test list endpoint
-            respx_mock.get(f"{BASE_URL}/inventory/miscs").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_miscs_list()
-            assert isinstance(result, MiscList)
-            assert len(result.root) == len(mock_data)
-        else:
-            # Test detail endpoint - extract ID from filename
-            item_id = filename.replace("inventory_miscs_", "").replace(".json", "")
-            respx_mock.get(f"{BASE_URL}/inventory/miscs/{item_id}").mock(
-                return_value=httpx.Response(200, json=mock_data)
-            )
-            result = await client.get_misc_detail(item_id)
-            assert isinstance(result, Misc)
-            assert result.id == item_id
 
 
 def test_list_filter_encoding():

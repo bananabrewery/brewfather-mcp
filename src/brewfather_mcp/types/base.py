@@ -1,6 +1,8 @@
 from datetime import datetime
 from enum import StrEnum
+
 from pydantic import BaseModel, Field
+
 
 class ReadEnum(StrEnum):
     """Preserve new API values without rejecting the entire response."""

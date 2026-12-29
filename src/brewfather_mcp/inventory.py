@@ -11,7 +11,7 @@ async def get_fermentables_summary(client: BrewfatherClient, limit: int) -> AnyD
     return [
         {
             "Name": item.name,
-            "Type": item.type,
+            "Type": display(item.type),
             "Friability": display(item.friability),
             "Best Before Date": display(item.best_before_date),
             "Inventory Amount": quantity(item.inventory, "kg"),

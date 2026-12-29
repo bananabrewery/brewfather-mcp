@@ -1,0 +1,391 @@
+"""Contracts from MCP arguments through HTTP and back to the formatted output."""
+
+import asyncio
+import json
+import os
+import sys
+from unittest.mock import AsyncMock, Mock
+
+import httpx
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.server.fastmcp.exceptions import ToolError
+from mcp.shared.memory import create_connected_server_and_client_session
+
+import http_runner
+from brewfather_mcp import main, server
+from brewfather_mcp.api import BASE_URL, BrewfatherClient
+from brewfather_mcp.transport import RateLimitError
+
+
+@pytest.fixture
+def client(monkeypatch):
+    client = BrewfatherClient()
+    monkeypatch.setattr(server, "brewfather_client", client)
+    return client
+
+
+def test_http_entry_point(monkeypatch):
+    run = Mock()
+    monkeypatch.setattr(http_runner.uvicorn, "run", run)
+    monkeypatch.setattr(sys, "argv", ["http_runner.py"])
+    http_runner.main()
+    assert run.call_args.kwargs["host"] == "127.0.0.1"
+    assert run.call_args.kwargs["port"] == 8000
+    assert not run.call_args.kwargs["access_log"]
+    assert server.mcp.settings.transport_security.enable_dns_rebinding_protection
+    http_runner.run_http_server(port=9876, log_level="WARNING")
+    assert run.call_args.kwargs["port"] == 9876
+    assert run.call_args.kwargs["log_level"] == "warning"
+
+
+def test_stdio_debug(monkeypatch, capsys):
+    monkeypatch.setenv("BREWFATHER_MCP_DEBUG", "0")
+    monkeypatch.setattr(sys, "argv", ["brewfather-mcp", "--debug"])
+    run = AsyncMock()
+    monkeypatch.setattr(server.mcp, "run_stdio_async", run)
+    main.main()
+    assert os.environ["BREWFATHER_MCP_DEBUG"] == "1"
+    assert not capsys.readouterr().out
+    run.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stdio_session():
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "brewfather_mcp.main"],
+        cwd="src",
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if k.startswith(("BREWFATHER_", "PYTHON_DOTENV_"))
+        },
+    )
+    async with asyncio.timeout(20), stdio_client(params) as streams:
+        async with ClientSession(*streams) as session:
+            await session.initialize()
+            tools = (await session.list_tools()).tools
+            assert len(tools) == 33
+            assert all(t.outputSchema is None for t in tools)
+            result = await session.call_tool("list_inventory_categories", {})
+            assert not result.isError and "Hops" in result.content[0].text
+            prompt = await session.get_prompt("suggest_beer_styles")
+            assert [m.role for m in prompt.messages] == ["assistant", "user"]
+
+
+RECIPE = {
+    "_id": "r",
+    "name": "Sample",
+    "boilTime": 60.5,
+    "style": {"name": "IPA", "category": "Pale", "styleGuide": "BJCP"},
+    "hops": [{"name": "A", "amount": 1.5, "time": 0}],
+    "fermentables": [{"name": "Malt", "amount": 3, "use": "Mash", "time": 60}],
+    "miscs": [{"name": "Salt"}],
+    "yeasts": None,
+    "mash": {
+        "name": "Single",
+        "steps": [{"type": "Infusion", "stepTemp": 65, "stepTime": 50, "rampTime": 0}],
+    },
+    "boilSteps": [{"time": 0, "name": "Cool"}],
+    "_created": {"_seconds": 1700000000, "_nanoseconds": 0},
+    "water": {
+        "mashPh": 5.2,
+        "acidPhAdjustment": 0,
+        "mashAdjustments": {"calciumChloride": 1},
+    },
+    "abv": 5,
+    "og": 1.05,
+    "fg": 1.01,
+    "preBoilGravity": 1.04,
+    "postBoilGravity": 1.05,
+    "boilSize": 25,
+    "batchSize": 20,
+    "attenuation": 80,
+    "efficiency": 73,
+    "mashEfficiency": 77,
+}
+BATCH = {
+    "_id": "b",
+    "name": "Sample",
+    "recipe": RECIPE,
+    "measuredMashPh": 5.3,
+    "measuredOg": 1.06,
+    "measuredFg": 1.015,
+    "measuredAbv": 6,
+    "measuredPreBoilGravity": 1.04,
+    "measuredPostBoilGravity": 1.06,
+    "measuredFirstWortGravity": 1.07,
+    "measuredBoilSize": 24,
+    "measuredKettleSize": 21,
+    "measuredBatchSize": 19,
+    "measuredFermenterTopUp": 0,
+    "measuredBottlingSize": 18,
+    "measuredAttenuation": 81,
+    "measuredEfficiency": 75,
+    "measuredMashEfficiency": 79,
+    "measuredKettleEfficiency": 82,
+    "measuredConversionEfficiency": 95,
+    "measuredBottlingTemp": 0,
+    "notes": [{"note": "Test note", "timestamp": 1700000000000, "type": "manual"}],
+    "measurementDevices": [{"name": "Thermometer"}],
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path,listing,detail,key,record,expected",
+    [
+        (
+            "recipes",
+            "list_recipes",
+            "get_recipe_detail",
+            "recipe_id",
+            RECIPE,
+            [
+                "60.5 minutes",
+                "Category: Pale",
+                "Style Guide: BJCP",
+                "3.0 kg",
+                "1.5 g",
+                "50 min",
+                "CaCl2: 1.0g",
+            ],
+        ),
+        (
+            "batches",
+            "list_batches",
+            "get_batch_detail",
+            "batch_id",
+            BATCH,
+            [
+                "Measured OG: 1.06 (+0.010)",
+                "Thermometer",
+                "Test note",
+                "Batch Size: 19.0L (-1.00L)",
+                "Bottling temperature: 0.0°C",
+            ],
+        ),
+        (
+            "inventory/fermentables",
+            "list_fermentables",
+            "get_fermentable_detail",
+            "identifier",
+            {"_id": "f", "name": "Sample", "inventory": 1.25},
+            ["1.25 kg"],
+        ),
+        (
+            "inventory/hops",
+            "list_hops",
+            "get_hop_detail",
+            "identifier",
+            {
+                "_id": "h",
+                "name": "Sample",
+                "inventory": 20,
+                "use": "Dry Hop",
+                "time": 2,
+            },
+            ["20.0 g", "2 days"],
+        ),
+        (
+            "inventory/yeasts",
+            "list_yeasts",
+            "get_yeast_detail",
+            "identifier",
+            {"_id": "y", "name": "Sample", "unit": "pkg", "inventory": 1, "minTemp": 0},
+            ["1.0 pkg", "0.0°C"],
+        ),
+        (
+            "inventory/miscs",
+            "list_misc_items",
+            "get_misc_detail",
+            "item_id",
+            {"_id": "m", "name": "Sample", "unit": "mg", "inventory": 5},
+            ["5.0 mg"],
+        ),
+    ],
+)
+async def test_formatted_resources(
+    client, respx_mock, path, listing, detail, key, record, expected
+):
+    url = f"{BASE_URL}/{path}"
+    respx_mock.get(url).respond(200, json=[record])
+    respx_mock.get(f"{url}/{record['_id']}").respond(200, json=record)
+    async with create_connected_server_and_client_session(
+        server.mcp._mcp_server
+    ) as session:
+        result = await session.call_tool(listing, {})
+        assert not result.isError and "Sample" in result.content[0].text
+        result = await session.call_tool(detail, {key: record["_id"]})
+        assert not result.isError, result.content
+        assert all(part in result.content[0].text for part in expected), result.content
+    assert len(respx_mock.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_write_guard_before_sdk_conversion(client, respx_mock):
+    async with create_connected_server_and_client_session(
+        server.mcp._mcp_server
+    ) as session:
+        for name, args in [
+            ("update_batch", {"batch_id": "b", "measuredFg": "null"}),
+            (
+                "update_batch",
+                {"batch_id": "b", "measuredOG": 1.01, "status": "Completed"},
+            ),
+            (
+                "update_recipe",
+                {
+                    "recipe_id": "r",
+                    "changes": {"hops": []},
+                    "replace_ingredients": "yes",
+                },
+            ),
+            (
+                "update_recipe",
+                {"recipe_id": "r", "changes": {"hops": []}, "replace_ingredients": 1},
+            ),
+            ("delete_recipe", {"recipe_id": "r"}),
+        ]:
+            assert (await session.call_tool(name, args)).isError
+        assert not respx_mock.calls
+        route = respx_mock.patch(f"{BASE_URL}/batches/b").respond(200, text="Updated")
+        result = await session.call_tool(
+            "update_batch", {"batch_id": "b", "measuredFg": None}
+        )
+        assert not result.isError
+        assert json.loads(route.calls.last.request.content) == {"measuredFg": None}
+
+
+@pytest.mark.asyncio
+async def test_parallel_inventory_is_ordered(client, monkeypatch, respx_mock):
+    started = set()
+    ready = asyncio.Event()
+    monkeypatch.setattr(server.mcp, "get_context", lambda: AsyncMock())
+
+    async def fetch(request):
+        started.add(request.url.path)
+        if len(started) == 4:
+            ready.set()
+        await ready.wait()
+        return httpx.Response(200, json=[])
+
+    respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").mock(side_effect=fetch)
+    async with asyncio.timeout(5), client.transport.session():
+        result = await server.inventory_summary()
+    assert len(respx_mock.calls) == 4
+    assert (
+        result.index("Fermentables")
+        < result.index("Hops")
+        < result.index("Yeasts")
+        < result.index("Miscellaneous")
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [401, 403, 429])
+async def test_summary_stops_on_global_errors(client, respx_mock, code):
+    respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").respond(code)
+    with pytest.raises(RateLimitError if code == 429 else httpx.HTTPStatusError):
+        await server.inventory_summary()
+
+
+@pytest.mark.asyncio
+async def test_tracker_and_sensors(client, respx_mock):
+    url = f"{BASE_URL}/batches/b"
+    stage = {
+        "name": "Mash",
+        "type": "tracker",
+        "duration": 3600,
+        "position": 1,
+        "step": 0,
+        "paused": True,
+        "steps": [
+            {
+                "type": "mash",
+                "time": 60,
+                "value": 65,
+                "description": "Hold",
+                "tooltip": "Rest",
+            }
+        ],
+    }
+    respx_mock.get(url + "/brewtracker").mock(
+        side_effect=[
+            httpx.Response(200, json={}),
+            httpx.Response(200, json={"stages": [stage], "active": True}),
+            httpx.Response(
+                200,
+                json={"stages": [dict(stage, steps=[])], "completed": True, "stage": 1},
+            ),
+        ]
+    )
+    assert "No brewtracker" in await server.get_batch_brewtracker("b")
+    text = await server.get_batch_brewtracker("b")
+    assert all(
+        x in text for x in ["60 min", "PAUSED", "1 min", "65.0°C", "Hold", "Rest"]
+    )
+    text = await server.get_batch_brewtracker("b")
+    assert "1/0" not in text and "Stage 2 of 1" not in text
+    reading = {
+        "time": 100000,
+        "type": "tilt",
+        "deviceId": "D1",
+        "id": "Tilt",
+        "temp": 20,
+        "sg": 1.06,
+        "ph": 5,
+        "battery": 4,
+        "target_temp": 0,
+        "rssi": -60,
+        "angle": 0,
+        "comment": "testing",
+        "pressure": 0,
+    }
+    respx_mock.get(url + "/readings/last").mock(
+        side_effect=[httpx.Response(200, json=reading), httpx.Response(404)]
+    )
+    text = await server.get_batch_last_reading("b")
+    assert all(
+        x in text for x in ["Device ID: D1", "1.0600", "0.0°C", "testing", "-60.0 dBm"]
+    )
+    assert "No reading" in await server.get_batch_last_reading("b")
+    rows = [
+        reading,
+        dict(reading, time=200000),
+        dict(reading, time=300000, sg=1.01, temp=22),
+    ]
+    respx_mock.get(url + "/readings").mock(
+        side_effect=[
+            httpx.Response(200, json=rows),
+            httpx.Response(
+                200, json=rows + [dict(reading, time=400000, deviceId="D2")]
+            ),
+            httpx.Response(200, json=[]),
+        ]
+    )
+    text = await server.get_batch_readings_summary("b")
+    assert "Falling" in text and "Rising" in text
+    text = await server.get_batch_readings_summary("b")
+    assert "Multiple sources" in text and "TREND" not in text
+    assert "No matching" in await server.get_batch_readings_summary("b")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name,key",
+    [
+        ("get_batch_readings", "batch_id"),
+        ("get_batch_last_reading", "batch_id"),
+        ("get_batch_brewtracker", "batch_id"),
+        ("get_recipe_detail", "recipe_id"),
+        ("get_hop_detail", "identifier"),
+    ],
+)
+async def test_malformed_ids_never_sent(client, respx_mock, name, key):
+    for value in ["", "a/b", "a?b", "..", "  ", "a#b", "a%2fb"]:
+        with pytest.raises(ToolError, match="Invalid resource ID"):
+            await server.mcp.call_tool(name, {key: value})
+    assert not respx_mock.calls

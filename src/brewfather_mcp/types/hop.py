@@ -1,4 +1,5 @@
 from typing import List
+
 from pydantic import BaseModel, Field, RootModel
 
 from .base import ReadEnum, VersionedModel
@@ -19,8 +20,8 @@ class HopBase(BaseModel):
     Core hop fields present in all contexts.
     """
     name: str
-    type: str  # Form type like "Pellet"
-    alpha: float  # Alpha acid percentage
+    type: str | None = None  # Form type like "Pellet"
+    alpha: float | None = None  # Alpha acid percentage
 
     model_config = {
         "populate_by_name": True,
@@ -87,8 +88,7 @@ class HopDetail(Hop, VersionedModel):
 
 class RecipeHop(HopBase):
     """Hop addition in a recipe context"""
-    # Recipe-specific required fields
-    amount: float
+    amount: float | None = None
     time: float | None = None
     use: HopUse | None = None
     ibu: float = 0

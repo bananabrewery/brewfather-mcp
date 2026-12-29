@@ -1,10 +1,10 @@
 import asyncio
-from typing import Any, Coroutine
 from unittest.mock import AsyncMock
 
 import pytest
-from brewfather_mcp.utils import get_in_batches
 from pydantic import BaseModel, RootModel
+
+from brewfather_mcp.utils import get_in_batches
 
 
 # Mock the models that would be used
@@ -150,3 +150,10 @@ async def test_get_in_batches_preserves_order():
 
     # The order of results should match the order of tasks, which is based on the input order
     assert [item.id for item in result] == ["id_C", "id_A", "id_D", "id_B"]
+
+
+@pytest.mark.parametrize("value,expected", [(None, ""), (0, "0"), ("IPA", "IPA")])
+def test_empty_if_null(value, expected):
+    from brewfather_mcp.utils import empty_if_null
+
+    assert empty_if_null(value) == expected

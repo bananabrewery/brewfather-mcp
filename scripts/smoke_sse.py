@@ -1,0 +1,57 @@
+"""Start the image's HTTP runner and exercise MCP without calling Brewfather."""
+
+import asyncio
+import os
+import socket
+import subprocess
+import sys
+import time
+
+from mcp import ClientSession
+from mcp.client.sse import sse_client
+
+
+async def check():
+    async with sse_client("http://127.0.0.1:8765/sse") as streams:
+        async with ClientSession(*streams) as session:
+            await session.initialize()
+            assert len((await session.list_tools()).tools) == 18
+            result = await session.call_tool("list_inventory_categories", {})
+            assert not result.isError and "Fermentables" in result.content[0].text
+            print("SSE initialization, tool discovery and local tool call passed.")
+
+
+def main():
+    env = dict(
+        os.environ,
+        BREWFATHER_API_USER_ID="test",
+        BREWFATHER_API_KEY="test",
+        BREWFATHER_MCP_MODE="readonly",
+        PYTHON_DOTENV_DISABLED="1",
+    )
+    with subprocess.Popen(
+        [sys.executable, "src/http_runner.py", "--host", "0.0.0.0", "--port", "8765"],
+        env=env,
+    ) as process:
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    with socket.create_connection(("127.0.0.1", 8765), timeout=1):
+                        break
+                except OSError:
+                    if process.poll() is not None or time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.1)
+            asyncio.run(check())
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=9)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise
+
+
+if __name__ == "__main__":
+    main()

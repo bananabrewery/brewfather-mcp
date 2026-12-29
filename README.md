@@ -51,7 +51,7 @@ After changing the mode, restart the local process or run `docker compose up -d 
 
 ### Local HTTP with uv
 
-The project selects Python 3.13 via `.python-version`. uv manages the virtual environment in `.venv` and installs the dependencies pinned in `uv.lock`. No manual activation is needed.
+Use uv 0.14.0 to match CI. The project selects Python 3.13 via `.python-version`. uv manages the virtual environment in `.venv` and installs the dependencies pinned in `uv.lock`. No manual activation is needed.
 
 ```bash
 uv sync --locked
@@ -60,7 +60,7 @@ uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
 
 Leave this terminal open. In your MCP client, choose **SSE** and enter `http://127.0.0.1:8000/sse`. [Check the connection](#check-the-connection) from another terminal.
 
-Disconnect the client and press **Ctrl+C** to stop. If shutdown waits for a connection, press **Ctrl+C** again. Restart the server after changing the code or `.env`. Keep `--host 127.0.0.1` because the runner defaults to all interfaces.
+Disconnect the client and press **Ctrl+C** to stop. The runner listens on loopback by default and gives open connections five seconds to finish on shutdown. Restart the server after changing the code or `.env`.
 
 ### Docker Compose
 
@@ -71,7 +71,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Choose **SSE** in your MCP client and enter `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback only. The container runs in the background with the `unless-stopped` restart policy.
+Choose **SSE** in your MCP client and enter `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback only. The process listens on all interfaces inside the container. Use the loopback URL above so the SDK accepts the HTTP Host and Origin. The container runs in the background with the `unless-stopped` restart policy.
 
 | Task | Command |
 | --- | --- |
@@ -160,11 +160,13 @@ The four ingredient lists, `list_recipes` and `list_batches` accept these option
 | `include` | Request extra fields as a list or comma-separated names. Nested names such as `recipe.mash` are supported. Returns JSON with the default fields and selected data. |
 | `complete` | Set to `true` for full records as JSON. Use a small limit for large records. Mutually exclusive with `include`. |
 
+Use the exact resource ID, without URL paths or query parameters. IDs accept letters A–Z and a–z, digits, underscores and hyphens. When a list page contains a missing or repeated ID, the server stops with an error to avoid silently returning duplicates.
+
 The six ingredient, recipe and batch detail tools also accept `include` for a JSON response with selected fields. Omit it for the regular formatted detail.
 
 - `list_batches` accepts `status`. Valid values are `Planning`, `Brewing`, `Fermenting`, `Conditioning`, `Completed` and `Archived`.
 - Ingredient lists default to positive stock. Use `inventory_exists=false` for all recorded items, `inventory_negative=true` for negative stock or `inventory_zero=true` for exact zero. The zero filter scans pages locally until enough matches are found or the list ends. Missing stock is excluded.
-- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It flags categories that failed or reached the limit. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
+- `inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It fetches up to four categories concurrently, one page at a time per category. It flags categories that failed or reached the limit. Authentication and rate-limit errors stop the summary. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
 
 Example MCP arguments for `list_batches` to get the five most recent fermenting batches with their fermentation profiles.
 
@@ -184,6 +186,7 @@ Example MCP arguments for `list_batches` to get the five most recent fermenting 
 
 - `start_time` and `end_time` are inclusive Unix milliseconds or ISO 8601 timestamps with a timezone.
 - `device_id` matches either `deviceId` or `id`. `reading_type` matches the source field `type`.
+- Trends require at least three readings from a single source over a nonzero time span. If the summary includes multiple devices, narrow the filters first.
 - For a single latest reading, use `get_batch_last_reading` to avoid downloading the history.
 
 Example arguments for `get_batch_readings` or `get_batch_readings_summary`.
@@ -203,7 +206,7 @@ The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/
 
 ### Write tools
 
-These calls change data in Brewfather. Check the target ID and values before approving a write.
+These calls change data in Brewfather. Check the target ID and values before approving a write. Use the documented argument names. Unknown top-level tool arguments are rejected. Send JSON booleans for `confirm` and `replace_ingredients`. Use JSON `null` to clear measurements. A quoted `"null"` is rejected.
 
 #### Recipes
 
@@ -261,7 +264,7 @@ Example arguments for `create_hop` and then `update_hop`, using the ID from the 
 
 For stock-only tools, supply exactly one of `inventory_amount` (new absolute level, including zero) or `inventory_adjust` (signed change). For example, `update_hop_inventory` with `{"item_id":"your-hop-id","inventory_adjust":-35}` deducts 35 g. In a combined edit, use `changes.inventory` for the absolute level or `changes.inventory_adjust` for the adjustment.
 
-If a write times out, check Brewfather before repeating it. Repeating a creation, append or stock adjustment can apply the change twice.
+If a write times out or returns an unexpected success response, check Brewfather before repeating it. Repeating a creation, append or stock adjustment can apply the change twice.
 
 #### Batches
 
@@ -288,7 +291,7 @@ Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BRE
 **Require manual approval in your MCP client for every confirmation call.** The server checks that the same session obtained a preview. It cannot verify who approved the second call. Delete tools remove an entire record. To mark an ingredient as out of stock, set `inventory_amount` to zero instead.
 
 1. Call the tool with the ID alone. For example, preview a recipe with `delete_recipe` and `{"recipe_id":"your-recipe-id"}`. The result includes `status: confirmation_required`, a preview and a single-use token. Nothing has been deleted.
-2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token. Disconnecting or waiting five minutes also invalidates it.
+2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token, even if a slower, earlier preview finishes later. Disconnecting or waiting five minutes also invalidates it.
 3. Only after explicit user approval, call the same tool in the same MCP session with the same ID and the returned token.
 
 ```json
@@ -303,12 +306,28 @@ The server reads the record again and cancels if it changed. The recheck and del
 
 ## Development
 
-Run tests locally with uv. The tests set dummy credentials, so you can run them without `.env`. Six data validation cases are skipped when the corresponding API response files are absent from `debug/`.
+### Verification
+
+Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.
 
 ```bash
-uv run --locked pytest -q
-uv run --locked pytest --cov=brewfather_mcp
+uv sync --locked
+uv run --locked ruff check
+uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=95
+uv build --wheel
+uv audit --locked
 ```
+
+The coverage threshold combines statements and branches. The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
+
+```bash
+docker build -t brewfather-mcp:ci .
+docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
+```
+
+See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
+
+### Local response capture
 
 To capture API responses locally, append `--debug` to the stdio command or start the local HTTP server with debug enabled.
 
@@ -316,7 +335,7 @@ To capture API responses locally, append `--debug` to the stdio command or start
 BREWFATHER_MCP_DEBUG=1 uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
 ```
 
-Responses in `debug/` can contain private data. Git ignores this directory. Stop the process and start it normally to disable capture.
+Each captured GET response gets its own file under `debug/`, including separate pages. These files can contain private data. For an inventory of field names, run `bash scripts/analyze_ingredient_attributes.sh` with `jq` installed. Git ignores this directory. Stop the process and start it normally to disable capture.
 
 ## Troubleshooting
 
@@ -326,7 +345,9 @@ Responses in `debug/` can contain private data. Git ignores this directory. Stop
 | Brewfather returns 401 or 403 | Verify the API User ID, key and permissions. Locally, exported shell variables take precedence over `.env`. |
 | Connection refused or 404 | Check the port, the `/sse` suffix and the SSE transport. For Docker, inspect `docker compose ps` and the logs. |
 | Port already in use | Change the local `--port` or the host port in Compose, e.g. `127.0.0.1:8766:8765`. Run `docker compose up -d` after editing Compose and update your client URL. |
-| uv warns that it skipped the entry point | The project runs from source. Use the Python commands above. The standalone `brewfather-mcp` executable is not installed by `uv sync`. |
+| Installation builds `cryptography` from source | Some platforms, including Intel Macs, may need a Rust toolchain, a C compiler and OpenSSL development files. Docker Compose is also supported. |
+| An editable install cannot import `brewfather_mcp` | Python can skip hidden `.pth` files on macOS. Use the source commands above, or `uv run --locked --no-editable brewfather-mcp` from the repository root for stdio. |
+| SSE rejects the Host or Origin | Connect directly via the documented loopback address. Avoid LAN addresses and custom proxy hostnames. |
 | Desktop client cannot start the process | Check both absolute paths and confirm the directory ends in `/src`. |
 
 ## License

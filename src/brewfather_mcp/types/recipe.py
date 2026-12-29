@@ -1,11 +1,25 @@
 from typing import Any, Dict
-from pydantic import BaseModel, Field, RootModel
 
-from .base import ReadEnum, Tag, BoilStep, EquipmentProfile, EquipmentProfileDetail, FermentationSchedule, FgFormula, IbuFormula, MashSchedule, Timestamp, WaterSettings
+from pydantic import BaseModel, Field, RootModel, field_validator
+
+from .base import (
+    BoilStep,
+    EquipmentProfile,
+    EquipmentProfileDetail,
+    FermentationSchedule,
+    FgFormula,
+    IbuFormula,
+    MashSchedule,
+    ReadEnum,
+    Tag,
+    Timestamp,
+    WaterSettings,
+)
 from .fermentable import RecipeFermentable
 from .hop import RecipeHop
 from .misc import RecipeMisc
 from .yeast import RecipeYeast
+
 
 class RecipeType(ReadEnum):
     ALL_GRAIN = "All Grain"
@@ -18,18 +32,18 @@ class RecipeStyle(BaseModel):
     name: str
 
 class RecipeStyleDetail(RecipeStyle):
-    category: str
-    type: str
-    ibu_min: float = Field(alias="ibuMin")
-    ibu_max: float = Field(alias="ibuMax")
-    abv_min: float = Field(alias="abvMin")
-    abv_max: float = Field(alias="abvMax")
-    og_min: float = Field(alias="ogMin")
-    og_max: float = Field(alias="ogMax")
-    fg_min: float = Field(alias="fgMin")
-    fg_max: float = Field(alias="fgMax")
-    color_min: float = Field(alias="colorMin")
-    color_max: float = Field(alias="colorMax")
+    category: str | None = None
+    type: str | None = None
+    ibu_min: float | None = Field(alias="ibuMin", default=None)
+    ibu_max: float | None = Field(alias="ibuMax", default=None)
+    abv_min: float | None = Field(alias="abvMin", default=None)
+    abv_max: float | None = Field(alias="abvMax", default=None)
+    og_min: float | None = Field(alias="ogMin", default=None)
+    og_max: float | None = Field(alias="ogMax", default=None)
+    fg_min: float | None = Field(alias="fgMin", default=None)
+    fg_max: float | None = Field(alias="fgMax", default=None)
+    color_min: float | None = Field(alias="colorMin", default=None)
+    color_max: float | None = Field(alias="colorMax", default=None)
     style_guide: str | None = Field(alias="styleGuide", default=None)
     notes: str | None = None
     profile: str | None = None
@@ -59,7 +73,7 @@ class RecipeDetail(Recipe):
     # Basic properties
     batch_size: float | None = Field(alias="batchSize", default=None)
     boil_size: float | None = Field(alias="boilSize", default=None)
-    boil_time: int | None = Field(alias="boilTime", default=None)
+    boil_time: float | None = Field(alias="boilTime", default=None)
     efficiency: float | None = None
     mash_efficiency: float | None = Field(alias="mashEfficiency", default=None)
 
@@ -75,7 +89,7 @@ class RecipeDetail(Recipe):
     attenuation: float | None = None
 
     # Recipe components
-    style: RecipeStyle | RecipeStyleDetail | None = None
+    style: RecipeStyleDetail | None = None
     fermentables: list[RecipeFermentable] = Field(default_factory=list)
     hops: list[RecipeHop] = Field(default_factory=list)
     yeasts: list[RecipeYeast] = Field(default_factory=list)
@@ -85,6 +99,11 @@ class RecipeDetail(Recipe):
     fermentation: FermentationSchedule | None = None
     equipment: EquipmentProfile | EquipmentProfileDetail | None = None
     
+    @field_validator("fermentables", "hops", "yeasts", "miscs", mode="before")
+    @classmethod
+    def cleared_list(cls, value):
+        return [] if value is None else value
+
     # Process details
     boil_steps: list[BoilStep] = Field(alias="boilSteps", default_factory=list)
     mash_steps_count: int | None = Field(alias="mashStepsCount", default=None)

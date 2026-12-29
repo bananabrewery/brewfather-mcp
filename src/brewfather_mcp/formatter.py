@@ -54,9 +54,9 @@ Tags: {', '.join(map(str, recipe.tags)) if recipe.tags else 'None'}
 Style Information:
 -----------------
 Name: {recipe.style.name if recipe.style else 'N/A'}
-Category: {recipe.style.category if recipe.style and hasattr(recipe.style, 'category') else 'N/A'}
-Type: {recipe.style.type if recipe.style and hasattr(recipe.style, 'type') else 'N/A'}
-Style Guide: {recipe.style.style_guide if recipe.style and hasattr(recipe.style, 'style_guide') else 'N/A'}
+Category: {display(recipe.style.category) if recipe.style else 'N/A'}
+Type: {display(recipe.style.type) if recipe.style else 'N/A'}
+Style Guide: {display(recipe.style.style_guide) if recipe.style else 'N/A'}
 Conformity: {display(recipe.style_conformity)}
 
 Specifications:
@@ -102,7 +102,7 @@ Fermentables:
 ------------
 """
     for ferm in recipe.fermentables:
-        formatted_response += f"{ferm.name}: {ferm.amount}kg ({quantity(ferm.percentage, '%')}) - {ferm.type}"
+        formatted_response += f"{ferm.name}: {quantity(ferm.amount, 'kg')} ({quantity(ferm.percentage, '%')}) - {display(ferm.type)}"
         if ferm.use:
             formatted_response += f" ({ferm.use})"
         if ferm.time is not None:
@@ -111,7 +111,7 @@ Fermentables:
 
     formatted_response += "\nHops Schedule:\n-------------\n"
     for hop in recipe.hops:
-        formatted_response += f"{hop.name}: {hop.amount}g ({hop.alpha}% AA) - {display(hop.use)}"
+        formatted_response += f"{hop.name}: {quantity(hop.amount, 'g')} ({quantity(hop.alpha, '%')} AA) - {display(hop.use)}"
         if hop.time is not None:
             formatted_response += f" for {duration(hop.time, hop.time_unit, hop.use)}"
         if hop.temp is not None:
@@ -126,7 +126,7 @@ Fermentables:
     if recipe.miscs:
         formatted_response += "\nMiscellaneous:\n-------------\n"
         for misc in recipe.miscs:
-            formatted_response += f"{misc.name}: {quantity(misc.amount, misc.unit)} - {misc.use}"
+            formatted_response += f"{misc.name}: {quantity(misc.amount, misc.unit)} - {display(misc.use)}"
             if misc.time is not None:
                 formatted_response += f" @ {duration(misc.time, misc.time_unit, misc.use, misc.time_is_days)}"
             formatted_response += "\n"
@@ -196,7 +196,7 @@ Fermentables:
         
     # Add efficiency calculations if available
     if recipe.rb_ratio is not None:
-        formatted_response += f"\nAdvanced Calculations:\n---------------------\n"
+        formatted_response += "\nAdvanced Calculations:\n---------------------\n"
         formatted_response += f"RB Ratio: {recipe.rb_ratio}\n"
         if recipe.total_gravity is not None:
             formatted_response += f"Total Gravity: {recipe.total_gravity}\n"
@@ -204,7 +204,7 @@ Fermentables:
             formatted_response += f"Extra Gravity: {recipe.extra_gravity}\n"
     
     # Add version and metadata
-    formatted_response += f"\nMetadata:\n---------\n"
+    formatted_response += "\nMetadata:\n---------\n"
     formatted_response += f"Recipe ID: {recipe.id}\n"
     formatted_response += f"Version: {display(recipe.version)}\n"
     formatted_response += f"Revision: {display(recipe.rev)}\n"

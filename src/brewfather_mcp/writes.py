@@ -3,7 +3,13 @@
 from typing import Annotated, Literal, TypedDict
 
 from pydantic import (
-    BeforeValidator, ConfigDict, Field, FiniteFloat, StringConstraints, TypeAdapter, with_config,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StringConstraints,
+    TypeAdapter,
+    with_config,
 )
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

@@ -10,7 +10,7 @@ from httpx import HTTPStatusError
 from mcp.server.fastmcp import Context, FastMCP
 from pydantic import StrictBool
 
-from .api import BASE_URL, BrewfatherClient, _write_id
+from .api import BrewfatherClient, detail_url
 from .transport import AccessMode
 
 CONFIRMATION_SECONDS = 300
@@ -40,6 +40,7 @@ class PendingDeletion:
 class DeletionSession:
     def __init__(self, client: BrewfatherClient):
         self.transport = client.transport
+        self._preview_number = 0
         self._pending: PendingDeletion | None = None
 
     async def _snapshot(self, url: str, resource_id: str) -> dict:
@@ -58,10 +59,14 @@ class DeletionSession:
     ) -> dict:
         self.transport.require("DELETE")
         resource = Resource(resource)
-        url = f"{BASE_URL}/{resource}/{_write_id(resource_id)}"
+        url = detail_url(resource, resource_id)
         if confirm is False and confirmation_token is None:
             self._pending = None
+            self._preview_number += 1
+            number = self._preview_number
             record = await self._snapshot(url, resource_id)
+            if number != self._preview_number:
+                raise ValueError("This preview was superseded by another request.")
             token = secrets.token_urlsafe(24)
             self._pending = PendingDeletion(url, token, time.monotonic() + CONFIRMATION_SECONDS, record)
             fields = ("name", "batchNo", "status", "type", "inventory", "unit", "supplier", "year")
@@ -117,7 +122,7 @@ def register_delete_tools(app: FastMCP, mode: AccessMode) -> None:
     def register(resource: Resource):
         kind = resource.name.lower()
         tool = app.tool(
-            name=f"delete_{kind}",
+            name=f"delete_{kind}", structured_output=False,
             description=(
                 f"Permanently delete one {kind}. First call with only its ID for a preview. "
                 "Show the user the target and wait for explicit approval. Only then call again "

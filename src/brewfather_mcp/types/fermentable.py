@@ -1,14 +1,15 @@
-from pydantic import BaseModel, RootModel, Field
+from pydantic import Field, RootModel
 
 from .base import VersionedModel
 from .inventory import InventoryItem
+
 
 class FermentableBase(InventoryItem):
     """
     Core fermentable fields present in all contexts.
     """
     name: str
-    type: str
+    type: str | None = None
     supplier: str | None = None
     friability: float | None = None
     attenuation: float | None = None
@@ -62,8 +63,7 @@ class FermentableList(RootModel[list[FermentableBase]]):
 class RecipeFermentable(FermentableDetail):
     """Fermentable ingredient in a recipe context"""
     id: str | None = Field(alias="_id", default=None)
-    # Recipe-specific required fields
-    amount: float
+    amount: float | None = None
     add_after_boil: bool = Field(alias="addAfterBoil", default=False)
     
     model_config = {

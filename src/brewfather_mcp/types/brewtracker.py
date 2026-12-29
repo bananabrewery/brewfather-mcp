@@ -1,6 +1,7 @@
 """Brewtracker and readings type definitions based on actual API responses."""
 
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional
+
 from pydantic import BaseModel, Field, RootModel
 
 

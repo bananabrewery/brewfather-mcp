@@ -131,3 +131,48 @@ async def test_noop_patch(respx_mock):
     respx_mock.patch(f"{BASE_URL}/inventory/hops/h").respond(200, text="Nothing to update")
     with pytest.raises(ValueError, match="did not apply"):
         await BrewfatherClient().update_hop_inventory("h", 10)
+
+
+@pytest.mark.parametrize("variable", ["BREWFATHER_API_USER_ID", "BREWFATHER_API_KEY"])
+def test_missing_credentials(monkeypatch, variable):
+    monkeypatch.setenv(variable, "  ")
+    with pytest.raises(ValueError, match="Missing Brewfather"):
+        BrewfatherClient()
+
+
+@pytest.mark.asyncio
+async def test_debug_is_opt_in_and_never_overwrites(monkeypatch, tmp_path, respx_mock):
+    monkeypatch.chdir(tmp_path)
+    respx_mock.get(f"{BASE_URL}/recipes").respond(200, json=[])
+    client = BrewfatherClient()
+    await client.get_recipes_list()
+    folder = tmp_path / "debug"
+    assert not folder.exists()
+    monkeypatch.setenv("BREWFATHER_MCP_DEBUG", "1")
+    for _ in range(2):
+        await client.get_recipes_list()
+    files = list(folder.glob("recipes-*.json"))
+    assert len(files) == 2
+    assert all(f.read_text() == "[]" and not f.stat().st_mode & 0o077 for f in files)
+    def read_only_folder(*args):
+        raise PermissionError()
+
+    monkeypatch.setattr("brewfather_mcp.api._capture", read_only_folder)
+    assert not (await client.get_recipes_list()).root
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,text", [(200, "not updated"), (200, ""), (202, "Updated")])
+async def test_unexpected_patch_is_not_success(respx_mock, code, text):
+    route = respx_mock.patch(f"{BASE_URL}/inventory/hops/h").respond(code, text=text)
+    with pytest.raises(RuntimeError, match="before retrying"):
+        await BrewfatherClient().update_hop_inventory("h", inventory_adjust=-5)
+    assert route.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_creation(respx_mock):
+    route = respx_mock.post(f"{BASE_URL}/recipes").respond(201, text="not JSON")
+    with pytest.raises(ValueError, match="before retrying"):
+        await BrewfatherClient().create_recipe({"name": "A"})
+    assert route.call_count == 1

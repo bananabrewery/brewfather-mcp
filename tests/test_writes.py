@@ -6,10 +6,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 
-pytestmark = [
-    pytest.mark.asyncio,
-    pytest.mark.filterwarnings("ignore:Accessing this attribute on the instance is deprecated:pydantic.warnings.PydanticDeprecatedSince211:mcp.server.fastmcp.utilities.func_metadata"),
-]
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)
@@ -147,3 +144,12 @@ async def test_post_rate_limit_no_retry(respx_mock):
     with pytest.raises(ToolError, match="rate limit"):
         await call("create_recipe", recipe={"name": "Test"})
     assert route.call_count == 1
+
+
+async def test_append_after_clearing_list(respx_mock):
+    url = f"{BASE_URL}/recipes/r"
+    respx_mock.get(url).respond(200, json={"_id": "r", "hops": None})
+    patch = respx_mock.patch(url).respond(200, text="Updated")
+    additions = {"hops": [{"name": "Citra", "amount": 25}]}
+    await call("update_recipe", recipe_id="r", append_ingredients=additions)
+    assert body(patch) == additions

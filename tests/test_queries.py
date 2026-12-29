@@ -8,11 +8,7 @@ from pydantic import ValidationError
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 
-pytestmark = [
-    pytest.mark.asyncio,
-    # FastMCP 1.6 accesses model_fields on an instance (Pydantic 2.11).
-    pytest.mark.filterwarnings("ignore:Accessing this attribute on the instance is deprecated:pydantic.warnings.PydanticDeprecatedSince211:mcp.server.fastmcp.utilities.func_metadata"),
-]
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)
@@ -155,3 +151,27 @@ async def test_readings_original_fields_and_filters(respx_mock):
     assert json.loads(await call("get_batch_readings", limit=1, **filters)) == [rows[0]]
     assert "Matching readings: 2" in await call("get_batch_readings_summary", **filters)
     assert all(not call.request.url.params for call in route.calls)
+
+
+@pytest.mark.parametrize("last", [{"_id": "0"}, {"_id": "49"}, {}, {"_id": None}])
+async def test_bad_cursor_on_last_page(client, respx_mock, last):
+    rows = [{"_id": str(i)} for i in range(50)]
+    respx_mock.get(f"{BASE_URL}/recipes").mock(side_effect=[
+        httpx.Response(200, json=rows), httpx.Response(200, json=[last]),
+    ])
+    with pytest.raises(ToolError, match="pagination ID"):
+        await call("list_recipes", limit=51, complete=True)
+    assert len(respx_mock.calls) == 2
+
+
+async def test_zero_filter_excludes_boolean(client, respx_mock):
+    rows = [{"_id": "n", "inventory": False}, {"_id": "y", "inventory": 0.0}]
+    respx_mock.get(f"{BASE_URL}/inventory/hops").respond(200, json=rows)
+    assert json.loads(await call("list_hops", inventory_zero=True, complete=True)) == [rows[1]]
+
+
+async def test_validation_does_not_echo_private_data(client, respx_mock):
+    respx_mock.get(f"{BASE_URL}/recipes/r").respond(200, json={"_id": "r", "notes": "private text"})
+    with pytest.raises(ToolError, match="name") as error:
+        await call("get_recipe_detail", recipe_id="r")
+    assert "private text" not in str(error.value)

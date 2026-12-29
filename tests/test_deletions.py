@@ -12,10 +12,7 @@ from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.deletions import DeletionSession, Resource, register_delete_tools
 from brewfather_mcp.transport import RateLimitError
 
-pytestmark = [
-    pytest.mark.asyncio,
-    pytest.mark.filterwarnings("ignore:Accessing this attribute on the instance is deprecated:pydantic.warnings.PydanticDeprecatedSince211:mcp.server.fastmcp.utilities.func_metadata"),
-]
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture
@@ -169,3 +166,29 @@ async def test_simultaneous_confirmations(client, respx_mock):
     ), return_exceptions=True)
     assert sum(isinstance(result, ValueError) for result in results) == 1
     assert delete.call_count == 1
+
+
+async def test_slow_preview_cannot_replace_newer_token(client, monkeypatch, respx_mock):
+    session = DeletionSession(client)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def snapshot(url, resource_id):
+        if resource_id == "old":
+            started.set()
+            await release.wait()
+        return {"_id": resource_id, "recipe": {"name": "New recipe"}}
+
+    monkeypatch.setattr(session, "_snapshot", snapshot)
+    async with asyncio.timeout(5):
+        old = asyncio.create_task(session.run(Resource.BATCH, "old"))
+        await started.wait()
+        preview = await session.run(Resource.BATCH, "new")
+        release.set()
+        with pytest.raises(ValueError, match="superseded"):
+            await old
+
+    assert preview["preview"]["recipe_name"] == "New recipe"
+    respx_mock.delete(f"{BASE_URL}/batches/new").respond(200, text="Deleted")
+    result = await session.run(Resource.BATCH, "new", True, preview["confirmation_token"])
+    assert result["status"] == "deleted"
+    assert len(respx_mock.calls) == 1
