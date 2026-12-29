@@ -1,0 +1,33 @@
+services:
+  brewfather-mcp:
+    container_name: brewfather-mcp
+    image: brewfather-mcp:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8765:8765"
+
+    env_file:
+      - .env
+
+    environment:
+      TZ: Europe/Madrid
+
+    init: true
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
