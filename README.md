@@ -23,16 +23,31 @@ Complete these steps once for local HTTP, Docker Compose or stdio.
    cp -n .env.example .env
    ```
 
-3. Open `.env` in your editor, fill in both values and save the file. Leave `.env.example` blank.
+3. Open `.env` in your editor, fill in the credentials and choose a permission mode. Keep real credentials out of `.env.example`.
 
    ```dotenv
    BREWFATHER_API_USER_ID=your-api-user-id
    BREWFATHER_API_KEY=your-api-key
+   BREWFATHER_MCP_MODE=readwrite
    ```
 
 Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
 > **Keep HTTP access local.** The SSE endpoint has no client authentication. Any connected client can use the permissions granted to the configured Brewfather key. The commands below restrict access to the host machine.
+
+### MCP permissions
+
+`BREWFATHER_MCP_MODE` limits which tools are registered and which HTTP methods the server may send. It applies to stdio and SSE. The [Brewfather API key scopes](https://docs.brewfather.app/api#scopes) still apply.
+
+| Mode | Available tools | Behavior |
+| --- | ---: | --- |
+| `readonly` | 17 | Read tools only. Use this for analysis. |
+| `readwrite` (default) | 22 | Read and update batches and stock. Deletion is blocked. |
+| `full` | 22 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
+
+For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Only grant `batches.write` and `inventory.write` if needed. No delete scopes are required. An invalid mode prevents startup.
+
+After changing the mode, restart the local process or run `docker compose up -d --force-recreate`. Reconnect your MCP client to refresh its tool list.
 
 ### Local HTTP with uv
 
@@ -118,7 +133,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes 22 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 22 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
@@ -135,6 +150,10 @@ The server exposes 22 tools and the `suggest_beer_styles` prompt. The prompt use
 | Sensor readings | `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
 
 The four ingredient lists, `list_recipes` and `list_batches` accept `limit` (default 100) and `start_after`. The client fetches up to 50 items per API request. To continue, pass the last item ID as `start_after`.
+
+### HTTP limits
+
+The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/api#rate-limit) per running MCP process. Other processes sharing a key consume the same upstream allowance. On HTTP 429 the server honors `Retry-After` across sessions (60 seconds if missing or invalid). It retries a GET once for waits of up to five seconds. Longer waits are reported to the client. Writes are never automatically retried.
 
 ### Write tools
 

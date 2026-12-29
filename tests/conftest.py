@@ -4,3 +4,4 @@ import os
 
 os.environ["BREWFATHER_API_USER_ID"] = "testuser"
 os.environ["BREWFATHER_API_KEY"] = "testkey"
+os.environ["BREWFATHER_MCP_MODE"] = "readwrite"
