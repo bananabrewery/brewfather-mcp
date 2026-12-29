@@ -75,3 +75,34 @@ async def test_measured_values(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size,expected", [(10, 4), (100, 8)])
+async def test_summary_calls(client, respx_mock, size, expected):
+    def page(request):
+        params = request.url.params
+        assert params["inventory_exists"] == "true"
+        assert "include" in params
+        start = int(params["start_after"]) + 1 if "start_after" in params else 0
+        return httpx.Response(200, json=[
+            {"_id": str(i), "name": f"Ingredient {i}", "type": "Other", "inventory": 2,
+             "alpha": 3, "unit": "ml", "bestBeforeDate": 1700000000000}
+            for i in range(start, min(start + int(params["limit"]), size))
+        ])
+
+    for category in ("fermentables", "hops", "yeasts", "miscs"):
+        respx_mock.get(f"{BASE_URL}/inventory/{category}").mock(side_effect=page)
+    text = await server.inventory_summary()
+    assert len(respx_mock.calls) == expected
+    assert text.count(f"Name: Ingredient {size - 1}\n") == 4
+    assert "2.0 ml" in text and "2023-" in text
+    assert ("Limit of 100" in text) == (size == 100)
+
+
+@pytest.mark.asyncio
+async def test_summary_partial_failure(client, respx_mock):
+    for category in ("fermentables", "yeasts", "miscs"):
+        respx_mock.get(f"{BASE_URL}/inventory/{category}").respond(200, json=[])
+    respx_mock.get(f"{BASE_URL}/inventory/hops").respond(503)
+    text = await server.inventory_summary()
+    assert "Hops: unavailable (HTTP 503)" in text
+    assert text.count("No positive stock") == 3

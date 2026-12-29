@@ -151,6 +151,8 @@ The server exposes up to 22 tools and the `suggest_beer_styles` prompt. The prom
 
 The four ingredient lists, `list_recipes` and `list_batches` accept `limit` (default 100) and `start_after`. The client fetches up to 50 items per API request. To continue, pass the last item ID as `start_after`.
 
+`inventory_summary(limit=100)` returns positive stock with a separate limit for each category. It requests extra fields on the list pages and flags categories that failed or reached the limit. Use the individual lists to continue paging. Stock uses kg for fermentables, grams for hops and the configured unit for yeast and miscellaneous items.
+
 ### HTTP limits
 
 The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/api#rate-limit) per running MCP process. Other processes sharing a key consume the same upstream allowance. On HTTP 429 the server honors `Retry-After` across sessions (60 seconds if missing or invalid). It retries a GET once for waits of up to five seconds. Longer waits are reported to the client. Writes are never automatically retried.

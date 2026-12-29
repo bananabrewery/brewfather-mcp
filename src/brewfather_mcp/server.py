@@ -87,6 +87,7 @@ async def inventory_categories() -> str:
     Fermentables (Grains, Adjuncts, etc..)
     Hops
     Yeasts
+    Miscellaneous
     """
 
     return content
@@ -106,7 +107,7 @@ async def read_fermentables(limit: int = DEFAULT_LIST_LIMIT, start_after: str | 
             formatted = f"""Name: {item.name}
 Type: {item.type}
 Supplier: {item.supplier}
-Quantity: {item.inventory} kg
+Quantity: {quantity(item.inventory, "kg")}
 Identifier: {item.id}
 """
 
@@ -326,80 +327,46 @@ Rev: {item.rev}
 
 @mcp.tool(
     name="inventory_summary",
-    description="Creates a comprehensive overview of all inventory items including fermentables, hops, yeasts and miscellaneous items.",
+    description="Summarize positive stock, up to limit items per category (default 100).",
 )
-async def inventory_summary() -> str:
-    try:
-        ctx = mcp.get_context()
-        
-        # Test each function individually with error handling
+async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
+    if limit < 1:
+        raise ValueError("limit must be positive")
+    ctx = mcp.get_context()
+    sections = []
+    categories = (
+        ("Fermentables", get_fermentables_summary),
+        ("Hops", get_hops_summary),
+        ("Yeasts", get_yeast_summary),
+        ("Miscellaneous Items", get_miscs_summary),
+    )
+    for name, fetch in categories:
         try:
-            fermentables = await get_fermentables_summary(brewfather_client)
-            logger.info(f"Fermentables summary: {len(fermentables)} items")
-        except Exception as e:
-            logger.exception("Error getting fermentables summary")
-            fermentables = []
-
-        try:
-            hops = await get_hops_summary(brewfather_client)
-            logger.info(f"Hops summary: {len(hops)} items")
-        except Exception as e:
-            logger.exception("Error getting hops summary")
-            hops = []
-
-        try:
-            yeasts = await get_yeast_summary(brewfather_client)
-            logger.info(f"Yeasts summary: {len(yeasts)} items")
-        except Exception as e:
-            logger.exception("Error getting yeasts summary")
-            yeasts = []
-
-        try:
-            miscs = await get_miscs_summary(brewfather_client)
-            logger.info(f"Miscs summary: {len(miscs)} items")
-        except Exception as e:
-            logger.exception("Error getting miscs summary")
-            miscs = []
-
-        await ctx.info("API data gathered")
-
-        response = "Fermentables:\n\n"
-        for fermentable in fermentables:
-            for k, v in fermentable.items():
-                response += f"{k}: {v}\n"
-            response += "\n"
-
-        response += "\n---\n"
-
-        response += "Hops:\n\n"
-        for hop in hops:
-            for k, v in hop.items():
-                response += f"{k}: {v}\n"
-
-        response += "\n---\n"
-
-        response += "Yeasts:\n\n"
-        for yeast in yeasts:
-            for k, v in yeast.items():
-                response += f"{k}: {v}\n"
-            response += "\n"
-
-        response += "\n---\n"
-
-        response += "Miscellaneous Items:\n\n"
-        for misc in miscs:
-            for k, v in misc.items():
-                response += f"{k}: {v}\n"
-            response += "\n"
-
-        await ctx.report_progress(100, 100)
-        return response
-    except Exception:
-        logger.exception("Failed to show inventory summary")
-        raise
+            rows = await fetch(brewfather_client, limit)
+        except RateLimitError:
+            raise
+        except HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code in (401, 403):
+                raise
+            sections.append(f"{name}: unavailable (HTTP {code})")
+            continue
+        except ValidationError:
+            logger.warning("Invalid response for %s", name)
+            sections.append(f"{name}: unavailable (invalid API response)")
+            continue
+        except Exception:
+            logger.exception("Could not retrieve %s", name)
+            sections.append(f"{name}: unavailable (request failed)")
+            continue
+        entries = ["\n".join(f"{key}: {value}" for key, value in row.items()) for row in rows]
+        if len(rows) == limit:
+            entries.append(f"Limit of {limit} reached. More items may be available.")
+        sections.append(f"{name}:\n" + ("\n\n".join(entries) or "No positive stock."))
+    await ctx.report_progress(100, 100)
+    return "\n---\n".join(sections)
 
 
-# Batch Endpoints
 @mcp.tool(
     name="list_batches",
     description="Lists all brew batches.",

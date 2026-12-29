@@ -352,18 +352,6 @@ class TestBrewfatherMCP:
             patch(
                 "brewfather_mcp.server.mcp.get_context", return_value=mock_mcp_context
             ),
-            patch(
-                "brewfather_mcp.inventory.get_fermentables_summary",
-                return_value=[{"Name": "Test Malt", "Inventory": "5.0 kg"}],
-            ),
-            patch(
-                "brewfather_mcp.inventory.get_hops_summary",
-                return_value=[{"Name": "Test Hop", "Inventory": "100 g"}],
-            ),
-            patch(
-                "brewfather_mcp.inventory.get_yeast_summary",
-                return_value=[{"Name": "Test Yeast", "Inventory": "2 pkg"}],
-            ),
         ):
             result = await inventory_summary()
             assert "Fermentables:" in result
