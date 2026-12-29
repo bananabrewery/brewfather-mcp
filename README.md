@@ -1,6 +1,6 @@
 # Brewfather MCP Server
 
-Connect an MCP client to Brewfather to inspect inventory, recipes and batches, read sensor data and update stock or batch measurements.
+Connect an MCP client to Brewfather to create and edit recipes, manage inventory, inspect batches and sensor data, and update batch measurements.
 
 ## Quick start
 
@@ -42,10 +42,10 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
 | `readonly` | 18 | Read tools only. Use this for analysis. |
-| `readwrite` (default) | 23 | Read and update batches and stock. Deletion is blocked. |
-| `full` | 23 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
+| `readwrite` (default) | 33 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
+| `full` | 33 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
 
-For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Only grant `batches.write` and `inventory.write` if needed. No delete scopes are required. An invalid mode prevents startup.
+For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. No delete scopes are required. An invalid mode prevents startup.
 
 After changing the mode, restart the local process or run `docker compose up -d --force-recreate`. Reconnect your MCP client to refresh its tool list.
 
@@ -133,7 +133,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 23 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 33 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
