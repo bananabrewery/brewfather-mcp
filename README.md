@@ -41,9 +41,9 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
-| `readonly` | 17 | Read tools only. Use this for analysis. |
-| `readwrite` (default) | 22 | Read and update batches and stock. Deletion is blocked. |
-| `full` | 22 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
+| `readonly` | 18 | Read tools only. Use this for analysis. |
+| `readwrite` (default) | 23 | Read and update batches and stock. Deletion is blocked. |
+| `full` | 23 | Allows deletion at the HTTP layer. No delete tools are implemented yet. |
 
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Only grant `batches.write` and `inventory.write` if needed. No delete scopes are required. An invalid mode prevents startup.
 
@@ -133,7 +133,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 22 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 23 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
@@ -147,7 +147,6 @@ The server exposes up to 22 tools and the `suggest_beer_styles` prompt. The prom
 | Recipes | `list_recipes`, `get_recipe_detail(recipe_id)` |
 | Batches | `list_batches`, `get_batch_detail(batch_id)` |
 | Brewing progress | `get_batch_brewtracker(batch_id)` |
-| Sensor readings | `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
 | Sensor readings | `get_batch_readings(batch_id)`, `get_batch_last_reading(batch_id)`, `get_batch_readings_summary(batch_id, limit=10)` |
 
 ### Filtering and pagination
@@ -179,6 +178,24 @@ Example MCP arguments for `list_batches` to get the five most recent fermenting 
 }
 ```
 
+### Batch readings
+
+`get_batch_readings` returns all matching readings as JSON, including device-specific fields. `get_batch_readings_summary` summarizes the latest ten by default. Both tools accept the following optional filters. Brewfather sends the full history in one request. The MCP applies the filters locally, then returns the latest `limit` matches in chronological order.
+
+- `start_time` and `end_time` are inclusive Unix milliseconds or ISO 8601 timestamps with a timezone.
+- `device_id` matches either `deviceId` or `id`. `reading_type` matches the source field `type`.
+- For a single latest reading, use `get_batch_last_reading` to avoid downloading the history.
+
+Example arguments for `get_batch_readings` or `get_batch_readings_summary`.
+
+```json
+{
+  "batch_id": "your-batch-id",
+  "start_time": "2026-01-01T00:00:00Z",
+  "reading_type": "iSpindel",
+  "limit": 25
+}
+```
 
 ### HTTP limits
 

@@ -139,3 +139,19 @@ async def test_invalid_batch_updates(client, patch, respx_mock):
     assert not respx_mock.calls
 
 
+async def test_readings_original_fields_and_filters(respx_mock):
+    rows = [
+        {"time": 3000, "id": "A", "type": "tilt", "temp": 0, "custom": {"k": 1}, "sg": None},
+        {"time": 2000, "deviceId": "A", "type": "tilt", "temp": 5},
+        {"time": 1500, "id": "A", "type": "manual"},
+        {"time": 2500, "id": "B", "type": "tilt"},
+        {"time": 1000, "id": "A", "type": "tilt"},
+    ]
+    route = respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    assert json.loads(await call("get_batch_readings", batch_id="b")) == sorted(rows, key=lambda x: x["time"])
+    filters = dict(batch_id="b", start_time="1970-01-01T00:00:01.500Z", end_time=3000,
+                   device_id="A", reading_type="tilt")
+    assert json.loads(await call("get_batch_readings", **filters)) == [rows[1], rows[0]]
+    assert json.loads(await call("get_batch_readings", limit=1, **filters)) == [rows[0]]
+    assert "Matching readings: 2" in await call("get_batch_readings_summary", **filters)
+    assert all(not call.request.url.params for call in route.calls)

@@ -23,6 +23,7 @@ from brewfather_mcp.inventory import (
 )
 from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
 from brewfather_mcp.transport import RateLimitError
+from brewfather_mcp.types.brewtracker import BatchReading
 
 
 logging.basicConfig(
@@ -1081,28 +1082,93 @@ MEASUREMENTS:
         raise
 
 
+def _timestamp_ms(value: int | str | None) -> int | None:
+    if value is None or isinstance(value, int):
+        return value
+    if value.isdecimal():
+        return int(value)
+    date = datetime.fromisoformat(value)
+    if date.tzinfo is None:
+        raise ValueError("Include a timezone offset or Z in ISO timestamps")
+    return round(date.timestamp() * 1000)
+
+
+async def _filtered_readings(
+    batch_id: str,
+    start_time: int | str | None,
+    end_time: int | str | None,
+    device_id: str | None,
+    reading_type: str | None,
+) -> list[BatchReading]:
+    start = _timestamp_ms(start_time)
+    end = _timestamp_ms(end_time)
+    if start is not None and end is not None and start > end:
+        raise ValueError("start_time must not exceed end_time")
+    readings = await brewfather_client.get_batch_readings(batch_id)
+    matches = (
+        row for row in readings.root
+        if (start is None or row.time >= start)
+        and (end is None or row.time <= end)
+        and (device_id is None or device_id in (row.device_id, row.id))
+        and (reading_type is None or row.type == reading_type)
+    )
+    return sorted(matches, key=lambda row: row.time)
+
+
+READING_HELP = (
+    " Filter locally by device_id (deviceId or id), reading_type (type), "
+    "and inclusive start_time/end_time (Unix ms or ISO 8601 with timezone). "
+    "Limit selects the latest matches, presented oldest first."
+)
+
+
+@mcp.tool(
+    name="get_batch_readings",
+    description="Return original reading fields as JSON. Omit limit for all readings." + READING_HELP,
+)
+async def get_batch_readings(
+    batch_id: str,
+    limit: int | None = None,
+    start_time: int | str | None = None,
+    end_time: int | str | None = None,
+    device_id: str | None = None,
+    reading_type: str | None = None,
+) -> str:
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be positive")
+    matches = await _filtered_readings(batch_id, start_time, end_time, device_id, reading_type)
+    if limit is not None:
+        matches = matches[-limit:]
+    return json_result([row.model_dump(by_alias=True, exclude_unset=True) for row in matches])
+
+
 @mcp.tool(
     name="get_batch_readings_summary",
-    description="Get a summary of recent sensor readings for a batch (limited to avoid large responses)",
+    description="Summarize recent batch readings and trends." + READING_HELP,
 )
-async def get_batch_readings_summary(batch_id: str, limit: int = 10) -> str:
-    """Get summary of recent readings with trends"""
+async def get_batch_readings_summary(
+    batch_id: str,
+    limit: int = 10,
+    start_time: int | str | None = None,
+    end_time: int | str | None = None,
+    device_id: str | None = None,
+    reading_type: str | None = None,
+) -> str:
+    """Get summary of recent readings with trends."""
     try:
         if limit < 1:
             raise ValueError("limit must be positive")
-        readings = await brewfather_client.get_batch_readings(batch_id)
-        
-        if not readings.root:
-            return "No sensor readings found for this batch."
+        readings = await _filtered_readings(batch_id, start_time, end_time, device_id, reading_type)
+        if not readings:
+            return "No matching readings found for this batch."
         
         # Get the most recent readings (limited to avoid huge responses)
-        recent_readings = sorted(readings.root, key=lambda reading: reading.time)[-limit:]
-        
-        
+        recent_readings = readings[-limit:]
+
         formatted_response = f"""RECENT SENSOR READINGS SUMMARY
 {'='*50}
 
-Total readings available: {len(readings.root)}
+Matching readings: {len(readings)}
 Showing latest {len(recent_readings)} readings:
 
 """
@@ -1117,6 +1183,10 @@ Showing latest {len(recent_readings)} readings:
                 line += f" | {reading.temp:.1f}°C"
             if reading.sg is not None:
                 line += f" | SG {reading.sg:.4f}"
+            if reading.ph is not None:
+                line += f" | pH {reading.ph:g}"
+            if reading.pressure is not None:
+                line += f" | Pressure {reading.pressure:g}"
             if reading.battery is not None:
                 line += f" | Battery: {reading.battery:g}"
                 

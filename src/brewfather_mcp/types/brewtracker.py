@@ -96,6 +96,7 @@ class BatchReading(BaseModel):
 
     model_config = {
         "populate_by_name": True,
+        "extra": "allow",  # Keep device-specific readings in raw responses.
     }
 
 
