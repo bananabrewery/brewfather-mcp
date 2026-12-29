@@ -14,20 +14,21 @@ Choose one mode. Run all shell commands from the repository root in a macOS or L
 
 ### Configure Brewfather
 
-Get your API User ID and API Key from **Settings → API** in Brewfather. Grant only the permissions you need. Use read-only access if you only plan to query data.
+Complete these steps once for local HTTP, Docker Compose or stdio.
 
-Create a local configuration file once. This command preserves an existing `.env`.
+1. Follow Brewfather’s [Create API Keys guide](https://docs.brewfather.app/api#create-api-keys) to get your User ID and API Key. Choose read-only permissions if you only plan to query data.
+2. From the repository root, copy [`.env.example`](.env.example) to `.env`. The `-n` flag preserves an existing `.env`.
 
-```bash
-cp -n .env.example .env
-```
+   ```bash
+   cp -n .env.example .env
+   ```
 
-Edit `.env` and replace both placeholders.
+3. Open `.env` in your editor, fill in both values and save the file. Leave `.env.example` blank.
 
-```dotenv
-BREWFATHER_API_USER_ID=your-api-user-id
-BREWFATHER_API_KEY=your-api-key
-```
+   ```dotenv
+   BREWFATHER_API_USER_ID=your-api-user-id
+   BREWFATHER_API_KEY=your-api-key
+   ```
 
 Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
