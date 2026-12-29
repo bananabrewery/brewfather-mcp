@@ -922,6 +922,12 @@ Notes: {item.notes or 'N/A'}
 @write_tool(
     name="update_fermentable_inventory",
     description="Set absolute fermentable stock in kg.",
+    name="create_recipe", method="POST",
+    description=(
+        "Create an independent recipe. Supply recipe.name and optional Brewfather v2 fields "
+        "(liters, kg of fermentables, grams of hops, °C, SG). Pass source_recipe_id to copy "
+        "a recipe with top-level overrides. Returns the new ID."
+    ),
 )
 async def update_fermentable_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_fermentable_inventory_tool called for item {item_id} with amount {inventory_amount}")
@@ -931,14 +937,34 @@ async def update_fermentable_inventory_tool(item_id: str, inventory_amount: floa
     except Exception:
         logger.exception(f"Error updating fermentable inventory for item {item_id}")
         raise
+async def create_recipe(recipe: NewRecipe, source_recipe_id: str | None = None) -> str:
+    new_id = await brewfather_client.create_recipe(recipe, source_recipe_id)
+    return json_result({"id": new_id})
 
 
 @write_tool(
     name="update_hop_inventory",
     description="Set absolute hop stock in grams.",
+    name="update_recipe",
+    description=(
+        "Edit the working recipe. changes replaces the supplied top-level fields, including "
+        "whole nested objects. Use append_ingredients to add ingredients without losing existing "
+        "ones. Replacing or clearing ingredient lists in changes requires replace_ingredients=true."
+    ),
 )
 async def update_hop_inventory_tool(item_id: str, inventory_amount: float) -> str:
     logger.info(f"Tool: update_hop_inventory_tool called for item {item_id} with amount {inventory_amount}")
+async def update_recipe(
+    recipe_id: str, changes: RecipeChanges | None = None,
+    append_ingredients: Additions | None = None, replace_ingredients: bool = False,
+) -> str:
+    await brewfather_client.update_recipe(
+        recipe_id, changes, append_ingredients=append_ingredients,
+        replace_ingredients=replace_ingredients,
+    )
+    return f"Recipe {recipe_id} updated successfully."
+
+
     try:
         await brewfather_client.update_hop_inventory(item_id, inventory_amount)
         return f"Hop inventory for item {item_id} updated to {inventory_amount} grams."

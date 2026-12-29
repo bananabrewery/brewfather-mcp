@@ -205,6 +205,39 @@ The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/
 
 These calls change data in Brewfather. Check the target ID and values before approving a write.
 
+#### Recipes
+
+`create_recipe` accepts a `recipe` object with a name and optional [Brewfather recipe fields](https://docs.brewfather.app/api/types#recipe-object). It returns the new ID as JSON. For an independent copy, also supply `source_recipe_id`. The provided top-level fields override the source. Brewfather assigns new identifiers and manages version history.
+
+```json
+{
+  "recipe": {
+    "name": "House Pale Ale",
+    "type": "All Grain",
+    "batchSize": 20,
+    "boilTime": 60,
+    "efficiency": 72
+  }
+}
+```
+
+`update_recipe` edits the working recipe. Omitted fields stay unchanged. Use `changes` for top-level values. To clear an optional field such as the author, send `{"recipe_id":"your-recipe-id","changes":{"author":null}}`. Brewfather replaces nested objects and arrays in full. Supply complete nested objects when editing them.
+
+To **add** ingredients, use `append_ingredients`. This example adds 30 g of Citra for three days while preserving existing hops.
+
+```json
+{
+  "recipe_id": "your-recipe-id",
+  "append_ingredients": {
+    "hops": [
+      {"name": "Citra", "type": "Pellet", "alpha": 12, "amount": 30, "use": "Dry Hop", "time": 3, "timeUnit": "days"}
+    ]
+  }
+}
+```
+
+The MCP reads the current recipe and writes the combined lists. Avoid simultaneous edits in the app or another server during this operation. To **replace or clear** any of `fermentables`, `hops`, `yeasts` or `miscs`, pass the whole list in `changes` and set `replace_ingredients` to `true`. An empty list removes all entries in that category. Each category can be appended to or replaced in a single call, never both.
+
 For `update_batch`, supply `batch_id` and only fields you want to change. **An explicit JSON `null` clears that measurement.** Omitted fields are left unchanged. For example, `{"batch_id":"your-batch-id","measuredFg":null}` removes the final gravity measurement. Status cannot be cleared.
 
 | Fields | Accepted values |

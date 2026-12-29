@@ -55,6 +55,8 @@ class BrewfatherClient:
             )
 
         self.transport = BrewfatherTransport(httpx.BasicAuth(user_id, api_key))
+        # Serialize recipe read/modify/write sequences across local MCP sessions.
+        self._recipe_edits = asyncio.Lock()
 
     async def _make_request(self, url: str) -> str:
         response = await self.transport.request("GET", url)
@@ -191,6 +193,39 @@ class BrewfatherClient:
         url = self._build_url("recipes", id=id)
         json_response = await self._make_request(url)
         return RecipeDetail.model_validate_json(json_response)
+
+    async def _recipe_snapshot(self, recipe_id: str) -> dict:
+        # Keep the original ingredient objects. The display model drops unknown fields.
+        url = self._build_url("recipes", id=_write_id(recipe_id))
+        record = _record.validate_json(await self._make_request(url))
+        if record.get("_id") != recipe_id:
+            raise ValueError("Recipe response did not match the requested ID")
+        return record
+
+    async def create_recipe(self, recipe: dict, source_recipe_id: str | None = None) -> str:
+        self.transport.require("POST")
+        payload = recipe_create(recipe)
+        if source_recipe_id is not None:
+            source = await self._recipe_snapshot(source_recipe_id)
+            payload = writable_fields(source, recipe=True) | payload
+        return await self._create("recipes", payload)
+
+    async def update_recipe(
+        self, recipe_id: str, changes: dict | None = None, *,
+        append_ingredients: dict | None = None, replace_ingredients: bool = False,
+    ) -> None:
+        self.transport.require("PATCH")
+        url = self._build_url("recipes", id=_write_id(recipe_id))
+        patch, additions = recipe_update(changes or {}, append_ingredients or {}, replace_ingredients)
+        async with self._recipe_edits:
+            if additions:
+                original = await self._recipe_snapshot(recipe_id)
+                for key, items in additions.items():
+                    existing = original.get(key, [])
+                    if not isinstance(existing, list):
+                        raise ValueError(f"Cannot safely append to {key}")
+                    patch[key] = existing + items
+            await self._make_patch_request(url, patch)
 
     # Other inventory categories
     async def get_hops_list(
