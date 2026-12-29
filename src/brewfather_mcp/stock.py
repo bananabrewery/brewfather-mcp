@@ -60,15 +60,17 @@ class InventorySnapshot:
         categories: Iterable[InventoryCategory],
         *,
         positive_only: bool,
+        analysis: bool = False,
     ) -> "InventorySnapshot":
         kinds = list(dict.fromkeys(categories))
+        extra = ",costPerAmount,substitutes" if analysis else ""
 
         async def fetch(kind: InventoryCategory) -> list[StockItem]:
             return await client.get_inventory_snapshot(
                 kind,
                 "unit,bestBeforeDate,costPerAmount"
                 if positive_only
-                else f"{_FIELDS[kind]},bestBeforeDate",
+                else f"{_FIELDS[kind]},bestBeforeDate{extra}",
                 positive_only=positive_only,
             )
 
@@ -178,25 +180,30 @@ class Valuation(BaseModel):
     currency: str | None = None
 
 
+def unit_price(cost: object, unit: str | None) -> tuple[Decimal | None, str | None]:
+    if not unit:
+        return None, "missing_unit"
+    if cost is None or cost == "":
+        return None, "missing_cost"
+    try:
+        price = Decimal(str(cost))
+    except InvalidOperation:
+        return None, "invalid_cost"
+    if not price.is_finite() or price < 0:
+        return None, "invalid_cost"
+    return price, None
+
+
 def valuation(stock: InventorySnapshot) -> Valuation:
     subtotals = dict.fromkeys(stock.rows, Decimal(0))
     unpriced = []
     priced = 0
     for ref, item in stock.positive():
-        if not ref.unit:
-            reason = "missing_unit"
-        elif item.cost is None or item.cost == "":
-            reason = "missing_cost"
-        else:
-            try:
-                price = Decimal(str(item.cost))
-            except InvalidOperation:
-                price = Decimal("NaN")
-            if price.is_finite() and price >= 0:
-                subtotals[ref.category] += price * ref.quantity
-                priced += 1
-                continue
-            reason = "invalid_cost"
+        price, reason = unit_price(item.cost, ref.unit)
+        if price is not None:
+            subtotals[ref.category] += price * ref.quantity
+            priced += 1
+            continue
         unpriced.append(UnpricedItem(**ref.model_dump(), reason=reason))
     known = sum(subtotals.values(), Decimal(0))
     return Valuation(

@@ -1,4 +1,36 @@
-# Phase 10.1 and 10.7 review
+# Phase 10
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 10.1 | Ingredient matching and unit conversion | Implemented |
+| 10.2 | [Inventory planning and reports](../README.md#planning-and-inventory-reports) | Implemented |
+| 10.3 | [Recipe analysis](#recipe-analysis) | Implemented |
+| 10.4 | [Fermentation analysis](#fermentation-analysis) | Implemented |
+| 10.5 | Brewing history and performance statistics | Proposed |
+| 10.6 | Brewing assistant prompts and recommendations | Proposed |
+| 10.7 | Read caching and request budgets | Implemented |
+
+## Recipe analysis
+
+The five [recipe tools](../README.md#recipe-analysis) read selected fields from the [Brewfather v2 API](https://docs.brewfather.app/api). They share the same recipe projection and cache. Comparing two recipes fetches both concurrently. Inventory pricing and substitutions use paginated snapshots within the usual request budget. A failed request stops the calculation.
+
+- **Diagnostics** report missing or nonpositive volume and amounts, empty recipes, missing units, negative times, efficiency outside 35–100%, invalid alpha percentages, FG above OG and boil additions longer than the boil. Style checks use only the saved OG, FG, ABV, IBU and color bounds that are present. An empty issue list cannot validate missing style data.
+- **Comparison** uses the saved volumes, minutes, percentages, SG, IBU and SRM. An unavailable metric has no delta. Ingredient identity includes category, ID, normalized name and identifying attributes. Compatible mass and volume units are converted before comparison. Unchanged repetitions cancel out before changed quantities are paired. Different schedules, temperatures or alpha percentages appear as removals and additions.
+- **Scaling** multiplies each recorded amount by target liters divided by saved liters. Times and temperatures stay unchanged. A missing amount, negative amount or absent unit leaves the scaled amount unknown. Review fractional packages, items and drops. Check the original issue list before using the preview.
+- **Cost** uses the selected source exclusively. The default uses [`costPerAmount`](https://docs.brewfather.app/api/types) on each recipe addition. Inventory pricing requires a unique compatible match and converts each quantity to the inventory unit. The calculation charges the full quantity even when stock is zero or already paid for. A recorded zero price is valid. Zero additions are skipped. No priced demand or incomplete pricing leaves the total unknown. Pricing assumes one currency and excludes labor, energy, shipping and packaging costs outside the ingredient list.
+- **Alternatives** use the original addition, its unambiguous inventory match and optional `candidate_names` (up to 50). The optional `substitutes` field may be absent. Lists and names separated by commas, semicolons or newlines are supported. Names are matched exactly after normalization. The original linked record, nonpositive balances, incompatible units and past best-before dates are excluded. Candidates covering the addition rank first, followed by same-name lots and earlier known dates. Use `limit` from 1 to 50, default 10. For boil hops with valid positive alpha percentages, the estimate preserves alpha acid mass by multiplying the original grams by original alpha divided by candidate alpha. Other replacements use equal quantities in compatible units as a starting point for review. These are candidates, with no guarantee of equivalent bitterness, flavor or potency.
+
+## Fermentation analysis
+
+[Analyze a batch](../README.md#fermentation-analysis) using the live [readings](https://docs.brewfather.app/api/types) and a cacheable batch projection. Each call fetches fresh history. Optional time bounds are inclusive. Output timestamps are Unix milliseconds.
+
+- Group by reading type and the first available identity in the order `deviceId`, `id`, `name`. Identical names without identifiers may refer to different devices. Unidentified readings of the same type share a group. Only manual entries can establish stability without an identity.
+- Sort by time and collapse identical simultaneous values per metric. Exclude conflicting simultaneous values, nonfinite numbers, SG outside 0.1–1.9 and pH outside 0–14. Trends cover the entire filtered interval. Daily averages use endpoint change divided by elapsed days. One sample has no rate.
+- Calculate [apparent attenuation](https://beersmith.com/blog/2010/09/07/apparent-and-real-attenuation-for-beer-brewers-part-1/) as `100 × (measuredOg − latest SG) / (measuredOg − 1)`. The measured OG must be greater than 1 and at most 1.9. A recipe estimate never supplies the original measurement. The signed target difference uses batch FG, falling back to recipe FG.
+- Stability uses the latest valid SG and the closest sample at or before the window boundary. Require at least three distinct timestamps spanning the full window, no invalid or conflicting SG in that interval, no excessive gap and a recent last reading. Both `window_hours` and `max_gap_hours` accept 1–720 hours. Compare maximum minus minimum SG to `sg_tolerance` (0–0.1 inclusive). The defaults are 48 hours, 12 hours and 0.001 SG.
+- Alerts are review heuristics. They count adjacent SG rises over 0.003, absolute SG jumps of at least 0.010 and temperature jumps of at least 3 °C. The two jump tests require at most one hour between readings. Alerts also report stale or gapped SG, invalid or conflicting values, unidentified sensors and latest SG above measured OG. Each alert includes a count and its latest timestamp.
+
+## Original 10.1 and 10.7 review
 
 The scope is the read and calculation infrastructure for future tools, plus verification of this delivery. The 39 existing tool names, permission modes and response formats remain in place. No new API key, external service or database is required.
 
@@ -54,7 +86,7 @@ Run `PYTHONPATH=src uv run --locked python scripts/benchmark_phase10.py` from th
 
 The measurements cover summary data retrieval and formatting per category, excluding MCP network transport. They do not predict production latency. Matching uses category and ID or name indexes. More same-name lots increase work for that name.
 
-## Verification results
+## Original verification results
 
 A clean local checkout passed 274 tests with no skips and 96.86% combined statement and branch coverage. The cache, unit conversion and ingredient index modules each reached 100% in this suite. Ruff, wheel construction, Compose validation, actionlint and the isolated SSE container check passed. The dependency audit found no known advisories across 41 dependencies. GitHub-hosted CI still requires a push.
 

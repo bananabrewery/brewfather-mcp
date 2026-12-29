@@ -16,10 +16,10 @@ async def check():
         async with ClientSession(*streams) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            assert len(tools) == 23
-            planning = [tool for tool in tools if tool.outputSchema]
-            assert len(planning) == 5
-            assert all(tool.annotations.readOnlyHint for tool in planning)
+            assert len(tools) == 29
+            structured = [tool for tool in tools if tool.outputSchema]
+            assert len(structured) == 11
+            assert all(tool.annotations.readOnlyHint for tool in structured)
             result = await session.call_tool("list_inventory_categories", {})
             assert not result.isError and "Fermentables" in result.content[0].text
             print("SSE initialization, tool discovery and local tool call passed.")

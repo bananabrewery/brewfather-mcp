@@ -33,6 +33,8 @@ class Ingredient(BaseModel):
 
 class StockItem(Ingredient):
     id: str = Field(alias="_id", min_length=1)
+    alpha: Decimal | None = Field(default=None, allow_inf_nan=False)
+    substitutes: object = None
     best_before: object = Field(default=None, alias="bestBeforeDate")
     cost: object = Field(default=None, alias="costPerAmount")
 
@@ -73,7 +75,7 @@ class IngredientMatch(BaseModel):
     issue: Literal["missing_amount", "incompatible_unit"] | None = None
 
 
-def _normalize(value: str) -> str:
+def normalize_name(value: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
@@ -90,7 +92,7 @@ def _compatible(
 ) -> bool:
     for key in _ATTRIBUTES[category]:
         a, b = getattr(left, key), getattr(right, key)
-        if a is not None and b is not None and _normalize(str(a)) != _normalize(str(b)):
+        if a is not None and b is not None and normalize_name(str(a)) != normalize_name(str(b)):
             return False
     return True
 
@@ -110,14 +112,14 @@ class IngredientIndex:
                 if not item.id or not item.id.strip() or (kind, item.id) in self._ids:
                     raise ValueError(f"Missing or duplicate inventory ID in {kind}")
                 self._ids[kind, item.id] = item
-                self._names[kind, _normalize(item.name)].append(item.id)
+                self._names[kind, normalize_name(item.name)].append(item.id)
 
     def match(
         self, category: InventoryCategory, addition: BaseModel | dict
     ) -> IngredientMatch:
         kind = InventoryCategory(category)
         item = Ingredient.model_validate(addition)
-        name = _normalize(item.name)
+        name = normalize_name(item.name)
         named = self._names.get((kind, name), [])
         if item.id:
             # Never silently relink an explicit ID to a different stock item.
@@ -129,7 +131,7 @@ class IngredientIndex:
                     status="conflict" if named else "missing",
                     candidate_ids=tuple(named),
                 )
-            if _normalize(exact.name) != name or not _compatible(kind, item, exact):
+            if normalize_name(exact.name) != name or not _compatible(kind, item, exact):
                 return IngredientMatch(
                     category=kind,
                     name=item.name,
@@ -200,6 +202,6 @@ def unmatched_key(category: InventoryCategory, item: Ingredient) -> tuple:
     return (
         category,
         item.id,
-        _normalize(item.name),
-        tuple((key, _normalize(str(value))) for key, value in details.items()),
+        normalize_name(item.name),
+        tuple((key, normalize_name(str(value))) for key, value in details.items()),
     )

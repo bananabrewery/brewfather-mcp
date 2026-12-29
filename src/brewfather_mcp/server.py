@@ -3,6 +3,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from dotenv import load_dotenv
@@ -13,7 +14,7 @@ from mcp.server.fastmcp.prompts.base import Message
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
-from brewfather_mcp import planning, stock
+from brewfather_mcp import fermentation, planning, recipe_analysis, stock
 from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.deletions import DeletionSession, register_delete_tools
 from brewfather_mcp.formatter import display, duration, format_recipe_details, quantity
@@ -70,11 +71,18 @@ INVENTORY_TOOLS = {
 }
 
 
+ANALYSIS_TOOLS = {
+    "analyze_recipe", "compare_recipes", "scale_recipe", "estimate_recipe_cost",
+    "suggest_ingredient_substitutions", "analyze_fermentation",
+}
+STRUCTURED_TOOLS = INVENTORY_TOOLS | ANALYSIS_TOOLS
+
+
 class BrewfatherMCP(FastMCP):
     async def call_tool(self, name, arguments):
         # FastMCP parses strings such as "null" before Pydantic validation and
         # silently drops unknown arguments. Check intent before conversion.
-        if name in INVENTORY_TOOLS or name.startswith(("create_", "update_", "delete_")):
+        if name in STRUCTURED_TOOLS or name.startswith(("create_", "update_", "delete_")):
             tool = self._tool_manager.get_tool(name)
             if tool is None:
                 raise ToolError(f"Unknown tool: {name}")
@@ -511,12 +519,12 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
 
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
-_RecipeId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
+_ResourceId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 
 
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
 async def check_recipe_inventory(
-    recipe_id: _RecipeId,
+    recipe_id: _ResourceId,
     batches: Annotated[int, Field(strict=True, ge=1, le=100)] = 1,
 ) -> planning.InventoryCheck:
     """Check stock for one recipe, optionally repeated. Quantities use the recorded batch size.
@@ -529,7 +537,7 @@ async def check_recipe_inventory(
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
 async def find_brewable_recipes(
     limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 50,
-    start_after: _RecipeId | None = None,
+    start_after: _ResourceId | None = None,
 ) -> planning.RecipeSearch:
     """Scan up to limit recipes, checking each independently against the same stock.
     Continue with next_start_after. Use check_recipe_inventory to explain a result.
@@ -540,7 +548,7 @@ async def find_brewable_recipes(
 
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
 async def generate_shopping_list(
-    recipe_ids: Annotated[list[_RecipeId], Field(min_length=1, max_length=100)],
+    recipe_ids: Annotated[list[_ResourceId], Field(min_length=1, max_length=100)],
 ) -> planning.ShoppingList:
     """Calculate net ingredient shortages across recipes, counting repeated IDs as extra batches.
     Review incomplete results before buying. Quantities are exact needs before pack rounding.
@@ -578,6 +586,65 @@ async def inventory_valuation(category: InventoryCategory | None = None) -> stoc
         brewfather_client, [category] if category else InventoryCategory, positive_only=True
     )
     return stock.valuation(snapshot)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def analyze_recipe(recipe_id: _ResourceId) -> recipe_analysis.RecipeReport:
+    """Check quantities, boil times, gravity and saved style ranges. Includes zero-based ingredient indexes.
+    Batch size is in liters, boil time in minutes, color in SRM and gravity in SG.
+    """
+    return recipe_analysis.analyze(await brewfather_client.get_analysis_recipe(recipe_id))
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def compare_recipes(recipe_id: _ResourceId, other_recipe_id: _ResourceId) -> recipe_analysis.Comparison:
+    """Compare two saved recipes in order. Deltas are second minus first at the recorded batch sizes.
+    Changes include added, removed and resized additions. Different schedules appear as removal plus addition.
+    """
+    left, right = await stock.parallel(
+        brewfather_client.get_analysis_recipe(key) for key in (recipe_id, other_recipe_id)
+    )
+    return recipe_analysis.compare(left, right)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def scale_recipe(
+    recipe_id: _ResourceId,
+    target_batch_size_l: Annotated[float, Field(strict=True, ge=0.5, allow_inf_nan=False)],
+) -> recipe_analysis.ScalingPreview:
+    """Preview proportional ingredient quantities for a new volume in liters. Never saves a recipe.
+    Recheck equipment, losses, hop utilization and yeast. No rounding to packs or recalculation of IBU.
+    """
+    recipe = await brewfather_client.get_analysis_recipe(recipe_id)
+    return recipe_analysis.scale(recipe, Decimal(str(target_batch_size_l)))
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def estimate_recipe_cost(
+    recipe_id: _ResourceId, price_source: recipe_analysis.PriceSource = "recipe",
+) -> recipe_analysis.CostReport:
+    """Estimate ingredient costs at recipe or current inventory prices, without subtracting stock.
+    Missing prices leave total_cost null. known_cost covers priced lines only. Assumes one currency.
+    """
+    recipe = await brewfather_client.get_analysis_recipe(recipe_id)
+    return await recipe_analysis.estimate(brewfather_client, recipe, price_source)
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def suggest_ingredient_substitutions(
+    recipe_id: _ResourceId, category: InventoryCategory,
+    ingredient_index: Annotated[int, Field(strict=True, ge=0)],
+    candidate_names: Annotated[list[str], Field(max_length=50)] | None = None,
+    limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
+) -> recipe_analysis.SubstitutionReport:
+    """Find in-stock alternatives for one addition by zero-based category index from analyze_recipe.
+    Uses other lots, listed substitutes and optional candidate names. Review suitability before use.
+    Only boil hops with known alpha percentages are adjusted for equal alpha mass. Never edits the recipe.
+    """
+    recipe = await brewfather_client.get_analysis_recipe(recipe_id)
+    return await recipe_analysis.substitutes(
+        brewfather_client, recipe, category, ingredient_index, candidate_names or [], limit
+    )
 
 
 @mcp.tool(
@@ -1442,6 +1509,26 @@ Showing latest {len(recent_readings)} readings:
     except Exception:
         logger.error("Error getting readings summary")
         raise
+
+
+@mcp.tool(annotations=_READ_ONLY, structured_output=True)
+async def analyze_fermentation(
+    batch_id: _ResourceId, device_id: str | None = None, reading_type: str | None = None,
+    start_time: int | str | None = None, end_time: int | str | None = None,
+    window_hours: Annotated[int, Field(strict=True, ge=1, le=720)] = 48,
+    max_gap_hours: Annotated[int, Field(strict=True, ge=1, le=720)] = 12,
+    sg_tolerance: Annotated[float, Field(strict=True, ge=0, le=0.1, allow_inf_nan=False)] = 0.001,
+) -> fermentation.FermentationReport:
+    """Analyze independent sensor streams for SG stability, trends, anomalies and apparent attenuation.
+    Times are inclusive Unix milliseconds or ISO with timezone. end_time is the reference clock (default now).
+    Stability is null with insufficient, conflicting or stale data. It cannot confirm fermentation is complete.
+    """
+    end = _timestamp_ms(end_time)
+    if end is None:
+        end = int(datetime.now().timestamp() * 1000)
+    rows = await _filtered_readings(batch_id, start_time, end, device_id, reading_type)
+    batch = await brewfather_client.get_batch_reference(batch_id)
+    return fermentation.analyze(batch, rows, end, window_hours, max_gap_hours, sg_tolerance)
 
 
 register_delete_tools(mcp, brewfather_client.transport.mode)

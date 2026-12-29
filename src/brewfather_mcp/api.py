@@ -35,6 +35,7 @@ from .types import (
     YeastDetail,
     YeastList,
 )
+from .types.analysis import AnalysisRecipe, BatchReference
 from .types.brewtracker import BatchReadingsList, BrewTrackerStatus, LastReading
 from .writes import (
     inventory_payload,
@@ -148,6 +149,15 @@ class BrewfatherClient:
     async def get_list_records(self, endpoint: str, params: ListQueryParams) -> list[dict]:
         """Keep all returned fields, including nested data unknown to the summary models."""
         return await self._read_list(endpoint, params, _rows.validate_json, "raw")
+
+    async def get_analysis_recipe(self, recipe_id: str) -> AnalysisRecipe:
+        fields = f"{_RECIPE_INGREDIENTS},batchSize,boilTime,efficiency,og,fg,abv,ibu,color,style"
+        return await self._detail("recipes", recipe_id, AnalysisRecipe.model_validate_json, fields)
+
+    async def get_batch_reference(self, batch_id: str) -> BatchReference:
+        return await self._detail(
+            "batches", batch_id, BatchReference.model_validate_json, "measuredOg,fg,recipe.fg"
+        )
 
     async def get_recipe_needs(self, recipe_id: str) -> RecipeNeeds:
         return await self._detail(

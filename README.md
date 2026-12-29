@@ -41,9 +41,9 @@ Keep `.env` private. Local Python processes load it at startup. Compose passes i
 
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
-| `readonly` | 23 | Read tools only. Use this for analysis. |
-| `readwrite` (default) | 38 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
-| `full` | 44 | Adds six [two-step deletion tools](#deleting-a-record). |
+| `readonly` | 29 | Read tools only. Use this for analysis. |
+| `readwrite` (default) | 44 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
+| `full` | 50 | Adds six [two-step deletion tools](#deleting-a-record). |
 
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
@@ -146,7 +146,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 
 ## MCP reference
 
-The server exposes up to 44 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
+The server exposes up to 50 tools and the `suggest_beer_styles` prompt. The prompt uses your inventory to suggest beer styles.
 
 ### Read tools
 
@@ -159,6 +159,8 @@ The server exposes up to 44 tools and the `suggest_beer_styles` prompt. The prom
 | Hops | `list_hops`, `get_hop_detail(identifier)` |
 | Yeasts | `list_yeasts`, `get_yeast_detail(identifier)` |
 | Miscellaneous supplies | `list_misc_items`, `get_misc_detail(item_id)` |
+| [Recipe analysis](#recipe-analysis) | `analyze_recipe`, `compare_recipes`, `scale_recipe`, `estimate_recipe_cost`, `suggest_ingredient_substitutions` |
+| [Fermentation analysis](#fermentation-analysis) | `analyze_fermentation` |
 | Recipes | `list_recipes`, `get_recipe_detail(recipe_id)` |
 | Batches | `list_batches`, `get_batch_detail(batch_id)` |
 | Brewing progress | `get_batch_brewtracker(batch_id)` |
@@ -187,6 +189,34 @@ Use IDs from `list_recipes` in place of `ipa` and `pale`.
 **Reading the reports.** Both cover only positive balances. Omit `category` for all stock or choose `fermentables`, `hops`, `yeasts` or `miscs`. The [best-before date](https://docs.brewfather.app/inventory/hops) may be unavailable from the API. Missing or invalid dates appear in `unknown_dates`. `later_count` covers dates beyond the window. Valuation multiplies each quantity by [`costPerAmount`](https://docs.brewfather.app/api/types) in the item's unit. It assumes one currency and leaves `currency` unset (`null`). An explicit zero price is valid. Missing or invalid costs and missing units leave `total_value` at `null`. Use `known_value` for the priced portion.
 
 **Request budget.** Checks and shopping lists fetch each distinct recipe once. Search reads ingredients directly from recipe list pages. Planning scans all [inventory pages](https://docs.brewfather.app/api) in the categories used, including zero and negative balances. Each full page of 50 requires another request to establish the end. Large plans can exceed the [default 20 attempts](#optional-cache-and-request-settings). A failed scan returns an error. When combining recipes, keep them in one call so that shared stock is only deducted once.
+
+### Recipe analysis
+
+These five tools work in `readonly` mode and require `recipes.read`. Substitutions and inventory pricing also need `inventory.read`. Use IDs from `list_recipes`. All results include structured MCP data and JSON text. Decimal amounts and prices are strings.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `analyze_recipe` | `{"recipe_id":"ipa"}` | Metrics, indexed additions and potential issues, including discrepancies with any saved style ranges. |
+| `compare_recipes` | `{"recipe_id":"ipa","other_recipe_id":"ipa-v2"}` | Compares recorded batch sizes, metrics and ingredients. Deltas are the second value minus the first. |
+| `scale_recipe` | `{"recipe_id":"ipa","target_batch_size_l":15}` | Previews proportional amounts for a target volume of at least 0.5 L. Preserves timings and temperatures. |
+| `estimate_recipe_cost` | `{"recipe_id":"ipa","price_source":"inventory"}` | Ingredient costs per addition, category and liter. Defaults to saved `recipe` prices. |
+| `suggest_ingredient_substitutions` | `{"recipe_id":"ipa","category":"hops","ingredient_index":0,"candidate_names":["Cascade"]}` | Searches positive stock for other lots, listed substitutes and optional named candidates. |
+
+Start with `analyze_recipe` to find the zero-based index **within each category**. For example, the first boil addition and a dry hop of the same variety may have different indexes. Substitutions cover one addition at a time. Review flavor, potency and availability for the rest of the recipe. No tool saves a scaled recipe, replaces an ingredient or deducts inventory.
+
+Scaling 20 L to 15 L turns 40 g into 30 g. A fractional pack is flagged for review. Equipment losses, yeast requirements and hop utilization may change. The preview does not recalculate IBU. For costs, `known_cost` covers priced lines only. Missing or ambiguous prices leave `total_cost` and `cost_per_liter` at `null`. See [calculation details](docs/phase-10.md#recipe-analysis).
+
+### Fermentation analysis
+
+Use `analyze_fermentation` with `batches.read` in any mode. Get the batch ID from `list_batches`. The tool reads the sensor history and the batch reference values. It returns one stream per source with gravity, temperature and pH trends, apparent attenuation, differences from target FG, stability and alerts.
+
+```json
+{"batch_id":"batch-1","window_hours":48,"max_gap_hours":12,"sg_tolerance":0.001}
+```
+
+The example shows the defaults. Use the optional [reading filters](#batch-readings) `device_id`, `reading_type`, `start_time` and `end_time`. For historical analysis, set `end_time` to the desired reference time, such as `2026-12-29T12:00:00Z`. The default is now. No matches produce an empty `streams` list.
+
+Read `stability.stable` together with `stability.reason`. A value of `true` means the SG range stayed within tolerance over the window. A value of `false` means the range exceeded tolerance. A value of `null` means there is insufficient reliable evidence. Stable readings alone cannot confirm that fermentation is complete. See [window rules and anomaly thresholds](docs/phase-10.md#fermentation-analysis).
 
 ### Filtering and pagination
 
@@ -373,7 +403,7 @@ docker build -t brewfather-mcp:ci .
 docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse.py
 ```
 
-The [phase 10.1 and 10.7 review](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py` to exercise them with simulated Brewfather responses.
+The [phase 10 overview](docs/phase-10.md) describes the ingredient index, safe unit conversions, cache behavior and reproducible performance checks. The [planning tools](#planning-and-inventory-reports) use that index. Run `uv run --locked pytest -q tests/test_inventory_tools.py tests/test_analysis.py` to exercise them with simulated Brewfather responses.
 
 See the [phase 9 review](docs/phase-9.md) for the API coverage, results, performance measurements and remaining limitations.
 
