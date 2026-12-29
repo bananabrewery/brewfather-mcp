@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -15,7 +15,7 @@ def test_missing_inventory_date(value):
 
 @pytest.mark.parametrize("value", [1700000000, "1700000000", 1700000000000, "1700000000000"])
 def test_inventory_timestamp_units(value):
-    assert convert_timestamp_to_iso8601(value) == datetime.fromtimestamp(1700000000).isoformat()
+    assert convert_timestamp_to_iso8601(value) == datetime.fromtimestamp(1700000000, UTC).isoformat()
 
 
 # Mock the models that would be used

@@ -1,5 +1,6 @@
 """Historical metrics and guided prompts through a real MCP client session."""
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -347,3 +348,22 @@ async def test_prompts_validate_arguments(session, respx_mock, name, args):
     with pytest.raises(McpError):
         await session.get_prompt(name, args)
     assert not respx_mock.calls
+
+
+async def test_comparison_cancels_pending_read_on_failure(session, monkeypatch):
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def fetch(key):
+        if key == "bad":
+            await started.wait()
+            raise ValueError("invalid batch")
+        try:
+            started.set()
+            await asyncio.sleep(10)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(server.brewfather_client, "get_history_batch", fetch)
+    result = await session.call_tool("compare_batches", {"batch_id": "bad", "other_batch_id": "slow"})
+    assert result.isError and finished.is_set()

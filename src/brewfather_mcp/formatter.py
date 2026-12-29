@@ -10,11 +10,11 @@ def display(value, fallback="N/A") -> str:
     return "N/A" if value is None else str(value)
 
 
-def gravity_display(measured: float | None, target: float | None) -> str:
-    """A missing hydrometer reading must not look like a measurement."""
-    if measured is None and target is not None:
-        return f"{target} (target)"
-    return display(measured)
+def measurement_display(measured: float | None, target: float | None, unit: str = "") -> str:
+    """Label a fallback estimate and preserve a measured zero."""
+    if measured is not None:
+        return f"{measured}{unit}"
+    return "N/A" if target is None else f"{target}{unit} (target)"
 
 
 def quantity(value, unit: str | None) -> str:
@@ -112,14 +112,14 @@ Fermentables:
         if ferm.use:
             formatted_response += f" ({ferm.use})"
         if ferm.time is not None:
-            formatted_response += f" for {duration(ferm.time, ferm.time_unit, ferm.use)}"
+            formatted_response += f" for {duration(ferm.time, ferm.time_unit, ferm.use, ferm.time_is_days)}"
         formatted_response += "\n"
 
     formatted_response += "\nHops Schedule:\n-------------\n"
     for hop in recipe.hops:
         formatted_response += f"{hop.name}: {quantity(hop.amount, HOP_UNIT)} ({quantity(hop.alpha, '%')} AA) - {display(hop.use)}"
         if hop.time is not None:
-            formatted_response += f" for {duration(hop.time, hop.time_unit, hop.use)}"
+            formatted_response += f" for {duration(hop.time, hop.time_unit, hop.use, hop.time_is_days)}"
         if hop.temp is not None:
             formatted_response += f" @ {hop.temp:g}°C"
         formatted_response += "\n"

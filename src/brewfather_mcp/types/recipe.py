@@ -10,6 +10,7 @@ from .base import (
     FgFormula,
     IbuFormula,
     MashSchedule,
+    Measurement,
     ReadEnum,
     Tag,
     Timestamp,
@@ -71,18 +72,18 @@ class RecipeDetail(Recipe):
     priming_sugar_equiv: float | None = Field(alias="primingSugarEquiv", default=None)
     teaser: str | None = None
     # Basic properties
-    batch_size: float | None = Field(alias="batchSize", default=None)
+    batch_size: Measurement | None = Field(alias="batchSize", default=None)
     boil_size: float | None = Field(alias="boilSize", default=None)
     boil_time: float | None = Field(alias="boilTime", default=None)
-    efficiency: float | None = None
-    mash_efficiency: float | None = Field(alias="mashEfficiency", default=None)
+    efficiency: Measurement | None = None
+    mash_efficiency: Measurement | None = Field(alias="mashEfficiency", default=None)
 
     # Calculations
-    og: float | None = None
-    fg: float | None = None
+    og: Measurement | None = None
+    fg: Measurement | None = None
     ibu: float | None = None
     color: float | None = None
-    abv: float | None = None
+    abv: Measurement | None = None
     og_plato: float | None = Field(alias="ogPlato", default=None)
     post_boil_gravity: float | None = Field(alias="postBoilGravity", default=None)
     pre_boil_gravity: float | None = Field(alias="preBoilGravity", default=None)

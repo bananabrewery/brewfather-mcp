@@ -25,6 +25,15 @@ This review started from `e1139f7` with 400 passing tests. The review preserved 
 | Readings | Duplicate timestamps cannot manufacture a trend. A conflicting value rejects the entire timestamp for that metric. The summary distinguishes devices, IDs and display names even if the labels happen to match. |
 | Documentation | Mode counts and registered tool names are checked against the README. |
 
+### Final review of phases 10.5 and 10.6
+
+The review started at `67e7b92` with 436 passing tests. It keeps the same 52 tools, five prompts, permissions and dependency lock.
+
+- The batch detail and historical comparison share the ABV target order and prefer the recorded recipe ID. A missing measurement shows the target label. Recipe and ingredient detail views now honor legacy `timeIsDays` for fermentables and hops.
+- Invalid booleans in numeric sensor fields or batch measurements raise a validation error. An invalid historical observation stays out of that metric. Blank sensor identifiers fall through to the next identity field. The readings summary checks ties at the display boundary before reporting a trend.
+- Inventory timestamps in seconds, milliseconds or objects with `seconds` or `_seconds` use UTC across details and reports. ISO dates keep their original calendar day. Malformed dates are unknown.
+- Failed batch comparisons cancel outstanding sibling requests before returning. A deletion recheck detects changes in nested JSON types even when Python would consider a number and a boolean equal.
+
 ## Remaining work
 
 **Verification before release**
@@ -137,9 +146,10 @@ Run `PYTHONPATH=src uv run --locked python scripts/benchmark_phase10.py` from th
 | 1,000 exact-name matches against a prebuilt 1,000-item index | All matched the intended ID |
 | One stream of 20,000 readings with SG, pH and temperature | Median 89.89 ms before, 50.48 ms after. Peak traced allocations fell from 9.78 to 4.08 MiB. |
 | 100 checks with two ambiguous additions and 100 same-name lots | Median 77.97 ms before, 31.46 ms after. The search omits candidate details. |
+| 900 completed batches with six metrics, grouped by month | Median 22.43 ms before, 18.05 ms after. Peak traced allocations fell from 4.07 to 1.97 MiB. |
 
-The last two rows compare the starting revision with the optimized calculation paths on macOS and Python 3.13. Each median covers five runs on prebuilt inputs. Python allocation tracing runs separately. The baseline expanded candidate details during search and grouped readings into sets for every timestamp. The new implementation sorts once per stream, then scans each metric in time order. These figures exclude HTTP, MCP transport and input parsing. Runtime varies by machine and dataset.
+The sensor and ingredient measurements use `e1139f7` as the baseline. The history measurement compares `67e7b92` with the final review. History now uses slotted data classes for individual observations and validates the public result at the report boundary. All measurements used macOS and Python 3.13. Each median covers five runs on prebuilt inputs. Python allocation tracing runs separately. The baseline expanded candidate details during search and grouped readings into sets for every timestamp. The new implementation sorts once per stream, then scans each metric in time order. These figures exclude HTTP, MCP transport and input parsing. Runtime varies by machine and dataset.
 
 ## Verification
 
-The phase 10 suite contains 436 passing tests with 100% statement and branch coverage under `src/`. The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates, sensor histories, statistical denominators, UTC boundaries and prompt rendering. GitHub-hosted CI and live account behavior are separate checks.
+The phase 10 suite contains 450 passing tests with 100% statement and branch coverage under `src/`. The [verification commands](../README.md#verification) cover branch and statement coverage, lint, packaging, a dependency audit and an isolated SSE container. The tests exercise stdio and in-memory MCP sessions, malformed records, permission failures, concurrent previews, paginated reads, stock changes, partial estimates, sensor histories, statistical denominators, UTC boundaries and prompt rendering. GitHub-hosted CI and live account behavior are separate checks.

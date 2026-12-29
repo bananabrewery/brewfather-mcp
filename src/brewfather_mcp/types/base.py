@@ -1,7 +1,18 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
+
+
+def reject_boolean(value):
+    """Keep numeric strings from older devices, but never turn true into 1.0 SG."""
+    if isinstance(value, bool):
+        raise ValueError("A boolean is not a measurement")
+    return value
+
+
+Measurement = Annotated[float, BeforeValidator(reject_boolean)]
 
 
 class ReadEnum(StrEnum):

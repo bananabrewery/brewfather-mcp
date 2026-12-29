@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..ingredients import Ingredient, RecipeNeeds
+from .base import Measurement
 from .inventory import InventoryCategory
 from .recipe import RecipeStyleDetail
 
@@ -48,11 +49,11 @@ class AnalysisRecipe(RecipeNeeds):
 
 class GravityReference(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    fg: float | None = None
+    fg: Measurement | None = None
 
 
 class BatchReference(GravityReference):
     id: str = Field(alias="_id")
-    measured_og: float | None = Field(default=None, alias="measuredOg")
-    estimated_fg: float | None = Field(default=None, alias="estimatedFg")
+    measured_og: Measurement | None = Field(default=None, alias="measuredOg")
+    estimated_fg: Measurement | None = Field(default=None, alias="estimatedFg")
     recipe: GravityReference | None = None

@@ -1,8 +1,7 @@
 """Read-only inventory snapshots and date/cost reports for recorded stock."""
 
-import asyncio
-from collections.abc import Awaitable, Iterable
-from datetime import UTC, date, datetime
+from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
 from typing import Literal
@@ -13,6 +12,7 @@ from .api import BrewfatherClient
 from .ingredients import IngredientIndex, StockItem
 from .types.inventory import InventoryCategory
 from .units import ingredient_unit
+from .utils import inventory_datetime, parallel
 
 
 class StockReference(BaseModel):
@@ -21,17 +21,6 @@ class StockReference(BaseModel):
     name: str
     quantity: Decimal
     unit: str | None
-
-
-async def parallel[T](calls: Iterable[Awaitable[T]]) -> list[T]:
-    """Cancel sibling reads on failure. Never interpret a failed category as empty."""
-    tasks = [asyncio.ensure_future(call) for call in calls]
-    try:
-        return await asyncio.gather(*tasks)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 _FIELDS = {
@@ -94,24 +83,8 @@ class InventorySnapshot:
 
 def best_before_date(value: object) -> date | None:
     """Read calendar dates as recorded and Unix timestamps as UTC dates."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        if isinstance(value, dict):
-            value = value.get("_seconds", value.get("seconds"))
-        if isinstance(value, str):
-            value = value.strip()
-            if not value.isdecimal():
-                return datetime.fromisoformat(value).date()
-        if isinstance(value, (int, float, str)) and not isinstance(value, bool):
-            timestamp = float(value)
-            if timestamp > 0:
-                if timestamp >= 10**11:
-                    timestamp /= 1000
-                return datetime.fromtimestamp(timestamp, UTC).date()
-    except (ValueError, OverflowError, OSError):
-        pass
-    return None
+    timestamp = inventory_datetime(value)
+    return timestamp.date() if timestamp else None
 
 
 class ExpiryEntry(StockReference):

@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field
 
 from .api import BrewfatherClient
 from .ingredients import RecipeNeeds, identifying_fields, unmatched_key
-from .stock import InventorySnapshot, best_before_date, parallel
+from .stock import InventorySnapshot, best_before_date
 from .types.inventory import InventoryCategory
 from .units import UnitError, base_unit, convert_amount, ingredient_unit
+from .utils import parallel
 
 
 class PlannedRecipe(BaseModel):

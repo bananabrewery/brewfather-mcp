@@ -1,6 +1,6 @@
-import asyncio
 import json
 import logging
+from bisect import bisect_left
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,7 +21,7 @@ from brewfather_mcp.formatter import (
     display,
     duration,
     format_recipe_details,
-    gravity_display,
+    measurement_display,
     quantity,
 )
 from brewfather_mcp.inventory import (
@@ -48,6 +48,7 @@ from brewfather_mcp.transport import RateLimitError, RequestBudgetError
 from brewfather_mcp.types.brewtracker import BatchReading
 from brewfather_mcp.types.inventory import InventoryCategory
 from brewfather_mcp.units import FERMENTABLE_UNIT, HOP_UNIT
+from brewfather_mcp.utils import parallel
 from brewfather_mcp.writes import (
     Additions,
     ItemChanges,
@@ -257,7 +258,7 @@ Type: {display(item.type)}
 Supplier: {item.supplier}
 Inventory: {quantity(item.inventory, FERMENTABLE_UNIT)}
 Use: {display(item.use)}
-Time: {duration(item.time, item.time_unit, item.use)}
+Time: {duration(item.time, item.time_unit, item.use, item.time_is_days)}
 Origin: {item.origin}
 Grain Category: {item.grain_category}
 Potential: {item.potential}
@@ -355,7 +356,7 @@ Usage: {item.usage}
 Alpha Acid (% A.A): {display(item.alpha)}
 Beta: {item.beta}
 Inventory: {quantity(item.inventory, HOP_UNIT)}
-Time: {duration(item.time, item.time_unit, item.use)}
+Time: {duration(item.time, item.time_unit, item.use, item.time_is_days)}
 IBU: {item.ibu}
 Oil: {item.oil}
 Myrcene: {item.myrcene}
@@ -516,13 +517,7 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
         return f"{name}:\n" + ("\n\n".join(entries) or "No positive stock.")
 
     # One task per category. Pages within a category stay sequential.
-    tasks = [asyncio.create_task(section(*category)) for category in categories]
-    try:
-        sections = await asyncio.gather(*tasks)
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    sections = await parallel(section(*category) for category in categories)
     await ctx.report_progress(100, 100)
     return "\n---\n".join(sections)
 
@@ -609,7 +604,7 @@ async def compare_recipes(recipe_id: ResourceId, other_recipe_id: ResourceId) ->
     """Compare two saved recipes in order. Deltas are second minus first at the recorded batch sizes.
     Changes include added, removed and resized additions. Different schedules appear as removal plus addition.
     """
-    left, right = await stock.parallel(
+    left, right = await parallel(
         brewfather_client.get_analysis_recipe(key) for key in (recipe_id, other_recipe_id)
     )
     return recipe_analysis.compare(left, right)
@@ -714,6 +709,7 @@ async def read_batch_detail(batch_id: str, include: Fields | None = None) -> str
         item = await brewfather_client.get_batch_detail(batch_id)
         _, target_og = fermentation.gravity_target(item, "og")
         _, target_fg = fermentation.gravity_target(item, "fg")
+        _, target_abv = history.abv_target(item)
         brew_date_str = (
             datetime.fromtimestamp(item.brew_date / 1000).strftime(
                 "%Y-%m-%d %H:%M:%S"
@@ -750,7 +746,7 @@ Brewed: {'Yes' if item.brewed else 'No'}
 Recipe Information:
 ------------------
 Recipe Name: {item.recipe.name}
-Recipe ID: {display(item.recipe.id, item.recipe_id)}
+Recipe ID: {display(item.recipe_id or item.recipe.id)}
 
 Schedule:
 ---------
@@ -761,9 +757,9 @@ Bottling Date: {bottling_date_str}
 
 Gravity & Alcohol:
 -----------------
-Original Gravity (OG): {gravity_display(item.measured_og, target_og)}
-Final Gravity (FG): {gravity_display(item.measured_fg, target_fg)}
-ABV: {quantity(item.measured_abv if item.measured_abv is not None else item.abv, "%")}
+Original Gravity (OG): {measurement_display(item.measured_og, target_og)}
+Final Gravity (FG): {measurement_display(item.measured_fg, target_fg)}
+ABV: {measurement_display(item.measured_abv, target_abv, "%")}
 
 Carbonation:
 -----------
@@ -853,11 +849,9 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
                 fermentation_measurements.append(f"Measured FG: {item.measured_fg}")
         
         if item.measured_abv is not None:
-            # Compare to recipe ABV
-            target_abv = item.recipe.abv
             if target_abv is not None:
                 delta = item.measured_abv - target_abv
-                fermentation_measurements.append(f"Measured ABV: {item.measured_abv}% ({delta:+.2f}%)")
+                fermentation_measurements.append(f"Measured ABV: {item.measured_abv}% ({delta:+.2f} pp)")
             else:
                 fermentation_measurements.append(f"Measured ABV: {item.measured_abv}%")
         
@@ -866,7 +860,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
             target_attenuation = item.recipe.attenuation
             if target_attenuation is not None:
                 delta = item.measured_attenuation - target_attenuation
-                fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}% ({delta:+.2f}%)")
+                fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}% ({delta:+.2f} pp)")
             else:
                 fermentation_measurements.append(f"Measured Attenuation: {item.measured_attenuation}%")
         
@@ -878,7 +872,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
             target_efficiency = item.recipe.efficiency
             if target_efficiency is not None:
                 delta = item.measured_efficiency - target_efficiency
-                fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}% ({delta:+.2f}%)")
+                fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}% ({delta:+.2f} pp)")
             else:
                 fermentation_measurements.append(f"Overall Efficiency: {item.measured_efficiency}%")
         
@@ -887,7 +881,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
             target_mash_eff = item.recipe.mash_efficiency
             if target_mash_eff is not None:
                 delta = item.measured_mash_efficiency - target_mash_eff
-                fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}% ({delta:+.2f}%)")
+                fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}% ({delta:+.2f} pp)")
             else:
                 fermentation_measurements.append(f"Mash Efficiency: {item.measured_mash_efficiency}%")
         
@@ -1492,7 +1486,11 @@ Showing latest {len(recent_readings)} readings:
                 
             formatted_response += line + "\n"
         
-        sources = {fermentation.source_key(r) for r in recent_readings}
+        # A display limit can split conflicting samples at the first displayed time.
+        # Check all ties for trends without adding rows to the displayed result.
+        start = bisect_left(readings, recent_readings[0].time, key=lambda row: row.time)
+        trend_rows = readings[start:]
+        sources = {fermentation.source_key(r) for r in trend_rows}
         if len(sources) > 1:
             formatted_response += "\nMultiple sources. Filter by device_id and reading_type for trends.\n"
         elif fermentation.unidentified(next(iter(sources))):
@@ -1503,7 +1501,7 @@ Showing latest {len(recent_readings)} readings:
                 ("temp", "Temperature", 0.5, "+.1f", "°C"),
                 ("sg", "Specific Gravity", 0.002, "+.4f", ""),
             ):
-                samples, rejected = fermentation.clean_series(recent_readings, field)
+                samples, rejected = fermentation.clean_series(trend_rows, field)
                 if rejected or len(samples) < 2:
                     continue
                 change = round(samples[-1][1] - samples[0][1], 8)
@@ -1548,9 +1546,8 @@ async def compare_batches(batch_id: ResourceId, other_batch_id: ResourceId) -> h
     """
     if batch_id == other_batch_id:
         raise ValueError("Choose two distinct batches")
-    first, second = await asyncio.gather(
-        brewfather_client.get_history_batch(batch_id),
-        brewfather_client.get_history_batch(other_batch_id),
+    first, second = await parallel(
+        brewfather_client.get_history_batch(key) for key in (batch_id, other_batch_id)
     )
     return history.compare(first, second)
 

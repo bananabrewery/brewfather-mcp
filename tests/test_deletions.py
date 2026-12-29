@@ -222,3 +222,17 @@ async def test_new_preview_cancels_confirmation_during_recheck(client, respx_moc
     respx_mock.delete(f"{BASE_URL}/recipes/new").respond(200, text="Deleted")
     result = await session.run(Resource.RECIPE, "new", True, preview["confirmation_token"])
     assert result["id"] == "new"
+
+
+async def test_preview_detects_json_type_change(client, respx_mock):
+    session = DeletionSession(client)
+    url = f"{BASE_URL}/recipes/r"
+    respx_mock.get(url).mock(side_effect=[
+        httpx.Response(200, json={"_id": "r", "hops": [{"amount": 1}]}),
+        httpx.Response(200, json={"_id": "r", "hops": [{"amount": True}]}),
+    ])
+    delete = respx_mock.delete(url).respond(200, text="Deleted")
+    preview = await session.run(Resource.RECIPE, "r")
+    with pytest.raises(ValueError, match="changed"):
+        await session.run(Resource.RECIPE, "r", True, preview["confirmation_token"])
+    assert not delete.called

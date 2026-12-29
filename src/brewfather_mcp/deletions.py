@@ -31,11 +31,17 @@ class PendingDeletion:
     url: str
     token: str
     expires_at: float
-    snapshot: dict
+    snapshot: str
 
     def check_expiry(self) -> None:
         if time.monotonic() >= self.expires_at:
             raise ValueError("Deletion confirmation expired. Preview again.")
+
+
+def _snapshot_json(record: dict) -> str:
+    # Python considers True == 1 and False == 0, even in nested dictionaries.
+    # Preserve JSON types while ignoring changes in object key order.
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 class DeletionSession:
@@ -69,7 +75,9 @@ class DeletionSession:
             if number != self._preview_number:
                 raise ValueError("This preview was superseded by another request.")
             token = secrets.token_urlsafe(24)
-            self._pending = PendingDeletion(url, token, time.monotonic() + CONFIRMATION_SECONDS, record)
+            self._pending = PendingDeletion(
+                url, token, time.monotonic() + CONFIRMATION_SECONDS, _snapshot_json(record)
+            )
             fields = ("name", "batchNo", "status", "type", "inventory", "unit", "supplier", "year")
             preview = {key: record[key] for key in fields if key in record}
             if resource == Resource.BATCH and isinstance(record.get("recipe"), dict):
@@ -104,7 +112,7 @@ class DeletionSession:
         current = await self._snapshot(url, resource_id)
         if number != self._preview_number:
             raise ValueError("Deletion superseded by a new preview during the recheck.")
-        if current != pending.snapshot:
+        if _snapshot_json(current) != pending.snapshot:
             raise ValueError("Resource changed since preview. Deletion cancelled. Preview again.")
         pending.check_expiry()
         try:

@@ -38,7 +38,7 @@ jobs:
           bash -n scripts/analyze_ingredient_attributes.sh
       - name: Test with dummy credentials and branch coverage
         run: uv run --locked pytest -q -W error --cov=src --cov-branch --cov-report=term-missing --cov-fail-under=100
-      - name: Check inventory requests, matching and sensor analysis
+      - name: Check inventory requests, matching, sensors and brewing history
         run: uv run --locked python scripts/benchmark_phase10.py
       - name: Validate Compose
         run: |

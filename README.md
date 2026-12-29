@@ -2,7 +2,7 @@
 
 Connect an MCP client to Brewfather to create and edit recipes, [plan brews and purchases](#planning-and-inventory-reports), manage inventory, inspect batches and sensor data, and update batch measurements.
 
-The [current status and roadmap](docs/phase-10.md) cover the implemented tools, prompts, verification and limitations. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
+The [phase 10 review](docs/phase-10.md) covers the implemented tools, prompts, verification and limitations. See the [MCP reference](#mcp-reference) for examples and the [verification commands](#verification) for local checks.
 
 ## Quick start
 
@@ -189,7 +189,7 @@ Use IDs from `list_recipes` in place of `ipa` and `pale`.
 
 **Buying ingredients.** The server adds up all additions and batches, then subtracts the stock for each matched item once. For example, two IPAs using 65 g of Citra each and a pale ale using 40 g need 170 g. With 50 g on hand, buy 120 g before rounding to pack sizes. A negative balance counts as zero usable stock. An ingredient absent from the recorded inventory has `item_id: null` and its full requirement appears on the list if the unit and amount are known. An existing item with unknown stock goes to `review`. If `complete` is `false`, resolve the flagged items before buying. See [matching rules and conversions](docs/phase-10.md#ingredient-matching).
 
-**Reading the reports.** Both cover only positive balances. Omit `category` for all stock or choose `fermentables`, `hops`, `yeasts` or `miscs`. The [best-before date](https://docs.brewfather.app/inventory/hops) may be unavailable from the API. Missing or invalid dates appear in `unknown_dates`. `later_count` covers dates beyond the window. Valuation multiplies each quantity by [`costPerAmount`](https://docs.brewfather.app/api/types) in the item's unit. It assumes one currency and leaves `currency` unset (`null`). An explicit zero price is valid. Missing or invalid costs and missing units leave `total_value` at `null`. Use `known_value` for the priced portion.
+**Reading the reports.** Both cover only positive balances. Omit `category` for all stock or choose `fermentables`, `hops`, `yeasts` or `miscs`. The [best-before date](https://docs.brewfather.app/inventory/hops) may be unavailable from the API. Missing or invalid dates appear in `unknown_dates`. Numeric inventory timestamps use UTC in reports and details. ISO dates keep their recorded calendar day. `later_count` covers dates beyond the window. Valuation multiplies each quantity by [`costPerAmount`](https://docs.brewfather.app/api/types) in the item's unit. It assumes one currency and leaves `currency` unset (`null`). An explicit zero price is valid. Missing or invalid costs and missing units leave `total_value` at `null`. Use `known_value` for the priced portion.
 
 **Request budget.** Checks and shopping lists fetch each distinct recipe once. Search reads ingredients directly from recipe list pages. Planning scans all [inventory pages](https://docs.brewfather.app/api) in the categories used, including zero and negative balances. Each full page of 50 requires another request to establish the end. Large plans can exceed the [default 20 attempts](#optional-cache-and-request-settings). A failed scan returns an error. When combining recipes, keep them in one call so that shared stock is only deducted once.
 
@@ -219,7 +219,7 @@ Use `analyze_fermentation` with `batches.read` in any mode. Get the batch ID fro
 
 The example shows the defaults. Use the optional [reading filters](#batch-readings) `device_id`, `reading_type`, `start_time` and `end_time`. For historical analysis, set `end_time` to the desired reference time, such as `2026-12-29T12:00:00Z`. The default is now. No matches produce an empty `streams` list.
 
-In `get_batch_detail`, a gravity labeled `(target)` is an estimate displayed when a measurement is missing. The signed `sg_above_target` is the latest valid SG minus the target FG. Check `target_fg_source` to see which field supplied the target. Missing measured OG leaves apparent attenuation unknown.
+In `get_batch_detail`, an OG, FG or ABV value labeled `(target)` is an estimate displayed when a measurement is missing. ABV, attenuation and efficiency differences are in percentage points (`pp`). The signed `sg_above_target` is the latest valid SG minus the target FG. Check `target_fg_source` to see which field supplied the target. Missing measured OG leaves apparent attenuation unknown.
 
 Read `stability.stable` together with `stability.reason`. A value of `true` means the SG range stayed within tolerance over the window. A value of `false` means the range exceeded tolerance. A value of `null` means there is insufficient reliable evidence. Stable readings alone cannot confirm that fermentation is complete. See [window rules and anomaly thresholds](docs/phase-10.md#fermentation-analysis).
 
@@ -289,7 +289,7 @@ Example MCP arguments for `list_batches` to get the five most recent fermenting 
 
 - `start_time` and `end_time` are inclusive Unix milliseconds or ISO 8601 timestamps with a timezone.
 - `device_id` matches either `deviceId` or `id`. `reading_type` matches the source field `type`.
-- Summary trends require at least three distinct timestamps from a single identifiable device or manual source. Each metric needs at least two valid samples and no conflicts in the displayed rows. If the summary includes multiple devices, narrow the filters first.
+- Summary trends require at least three distinct timestamps from a single identifiable device or manual source. Each metric needs at least two valid samples. The conflict check includes every reading tied at the first displayed timestamp, even if the limit hides one of them. Blank device identifiers are ignored. If the summary includes multiple devices, narrow the filters first.
 - Summary trends only compare the first and last valid values. A change of up to 0.002 SG or 0.5 °C in either direction is labeled stable. Use [fermentation analysis](#fermentation-analysis) for time windows, gaps and variation across all samples.
 - For a single latest reading, use `get_batch_last_reading` to avoid downloading the history.
 
@@ -412,7 +412,7 @@ Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BRE
 }
 ```
 
-The server reads the record again and cancels if it changed. The recheck and deletion are separate API requests, so avoid concurrent edits. A valid confirmation consumes the token even if the request fails. The MCP never automatically retries a DELETE. If the outcome is uncertain, check Brewfather before starting again.
+The server reads the record again and cancels if it changed. The comparison ignores JSON object key order and distinguishes booleans from numbers, including inside nested lists. The recheck and deletion are separate API requests, so avoid concurrent edits. A valid confirmation consumes the token even if the request fails. The MCP never automatically retries a DELETE. If the outcome is uncertain, check Brewfather before starting again.
 
 ## Development
 

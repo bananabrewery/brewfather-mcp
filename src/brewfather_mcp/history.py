@@ -1,6 +1,7 @@
 """Compare recorded batches and aggregate only comparable measurements."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from heapq import nlargest
 from math import fsum
@@ -10,6 +11,7 @@ from typing import Literal, get_args
 from pydantic import BaseModel
 
 from .fermentation import gravity_target
+from .types.batch import BatchDetail
 from .types.history import HistoricalBatch, RecipeTargets
 
 Grouping = Literal["month", "year", "none"]
@@ -18,7 +20,8 @@ Metric = Literal[
 ]
 
 
-class Observation(BaseModel):
+@dataclass(slots=True)
+class Observation:
     measured: float | None
     target: float | None
     target_source: str | None
@@ -113,24 +116,23 @@ def _info(batch: HistoricalBatch) -> BatchInfo:
     )
 
 
+def abv_target(batch: HistoricalBatch | BatchDetail) -> tuple[str | None, float | None]:
+    for source, value in (
+        ("estimatedAbv", batch.estimated_abv),
+        ("abv", batch.abv),
+        ("recipe.abv", getattr(batch.recipe, "abv", None)),
+    ):
+        if value is not None and 0 <= value <= 100:
+            return source, value
+    return None, None
+
+
 def _metrics(batch: HistoricalBatch) -> dict[Metric, Observation]:
     recipe = batch.recipe or RecipeTargets()
-    abv_source, abv = next(
-        (
-            (source, value)
-            for source, value in (
-                ("estimatedAbv", batch.estimated_abv),
-                ("abv", batch.abv),
-                ("recipe.abv", recipe.abv),
-            )
-            if value is not None
-        ),
-        (None, None),
-    )
     return {
         "og_sg": _observe(batch.measured_og, *gravity_target(batch, "og")),
         "fg_sg": _observe(batch.measured_fg, *gravity_target(batch, "fg")),
-        "abv_pct": _observe(batch.measured_abv, abv_source, abv),
+        "abv_pct": _observe(batch.measured_abv, *abv_target(batch)),
         "efficiency_pct": _observe(
             batch.measured_efficiency, "recipe.efficiency", recipe.efficiency
         ),

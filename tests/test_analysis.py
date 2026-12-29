@@ -626,3 +626,25 @@ async def test_equivalent_dry_hop_units_do_not_create_recipe_changes(
     recipe(respx_mock, "b", hops=[dict(hop, timeUnit="day")])
     result = await call(session, "compare_recipes", recipe_id="a", other_recipe_id="b")
     assert not result["changes"]
+
+
+async def test_blank_device_ids_cannot_establish_stability(session, respx_mock):
+    rows = [reading(t, 1.010, device="  ") for t in (0, 12, 24, 36, 48)]
+    batch(respx_mock, rows, measuredOg=1.05)
+    result = await call(session, "analyze_fermentation", batch_id="b", end_time=48*HOUR)
+    (stream,) = result["streams"]
+    assert stream["source"] is None
+    assert stream["stability"]["reason"] == "unidentified_sensor"
+
+
+async def test_sensor_boolean_is_not_a_measurement(session, respx_mock):
+    batch(respx_mock, [reading(1, True)])
+    result = await session.call_tool("analyze_fermentation", {"batch_id":"b"})
+    assert result.isError and "sg" in result.content[0].text
+
+
+@pytest.mark.parametrize("reference", [{"estimatedFg": True}, {"recipe": {"fg": True}}, {"measuredOg": False}])
+async def test_boolean_reference_never_becomes_a_gravity(session, respx_mock, reference):
+    batch(respx_mock, [reading(1, 1.01)], **reference)
+    result = await session.call_tool("analyze_fermentation", {"batch_id": "b"})
+    assert result.isError and "Invalid data" in result.content[0].text

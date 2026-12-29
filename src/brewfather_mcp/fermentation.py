@@ -147,7 +147,7 @@ def _stability(
 
 def source_key(row: BatchReading) -> tuple[str, str, str | None]:
     for field in ("device_id", "id", "name"):
-        if value := getattr(row, field):
+        if (value := getattr(row, field)) and value.strip():
             return row.type, field, value
     return row.type, "anonymous", None
 

@@ -13,6 +13,7 @@ import respx
 
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.fermentation import analyze
+from brewfather_mcp.history import analyze as analyze_history
 from brewfather_mcp.ingredients import IngredientIndex, RecipeNeeds, StockItem
 from brewfather_mcp.inventory import (
     get_fermentables_summary,
@@ -24,6 +25,7 @@ from brewfather_mcp.planning import evaluate
 from brewfather_mcp.stock import InventorySnapshot
 from brewfather_mcp.types.analysis import BatchReference
 from brewfather_mcp.types.brewtracker import BatchReading
+from brewfather_mcp.types.history import HistoricalBatch
 from brewfather_mcp.types.inventory import InventoryCategory
 
 REPETITIONS = 7
@@ -148,6 +150,43 @@ def ambiguous_search() -> dict:
     return {"checks": 100, "lots": 100, **measure(run)}
 
 
+def history() -> dict:
+    batches = [
+        HistoricalBatch.model_validate(
+            {
+                "_id": str(i),
+                "status": "Completed",
+                "brewDate": 1704067200000 + i * 86400000,
+                "measuredEfficiency": 72 if i % 2 else 68,
+                "measuredMashEfficiency": 80,
+                "measuredOg": 1.05,
+                "measuredFg": 1.01,
+                "measuredAbv": 5,
+                "measuredBatchSize": 20,
+                "recipe": {
+                    "efficiency": 70,
+                    "mashEfficiency": 80,
+                    "og": 1.05,
+                    "fg": 1.01,
+                    "abv": 5,
+                    "batchSize": 21,
+                },
+            }
+        )
+        for i in range(900)
+    ]
+
+    def run():
+        report = analyze_history(batches, None, None, None, False, "month")
+        assert report.overall.measured_volume_l == 18000
+        assert sum(period.batches for period in report.periods) == 900
+        efficiency = report.overall.metrics["efficiency_pct"]
+        assert efficiency.mean_deviation == 0
+        assert efficiency.mean_absolute_deviation_from_target == 2
+
+    return {"batches": len(batches), **measure(run)}
+
+
 async def main():
     os.environ.update(
         BREWFATHER_API_USER_ID="test",
@@ -163,6 +202,7 @@ async def main():
                 "cached": await inventory(30),
                 "index": matching(),
                 "sensors": sensors(),
+                "history": history(),
                 "ambiguous_search": ambiguous_search(),
             },
             indent=2,

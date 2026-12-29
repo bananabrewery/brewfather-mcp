@@ -51,6 +51,7 @@ class HopDetail(Hop, VersionedModel):
     geraniol: float | None = None
     linalool: float | None = None
     time_unit: str | None = Field(alias="timeUnit", default=None)
+    time_is_days: bool | None = Field(alias="timeIsDays", default=None)
     beta: float | None = None
     oil: float | None = None
     myrcene: float | None = None
@@ -100,6 +101,7 @@ class RecipeHop(HopBase):
     # Dry hop specific fields
     actual_time: int | None = Field(alias="actualTime", default=None)
     time_unit: str | None = Field(alias="timeUnit", default=None)
+    time_is_days: bool | None = Field(alias="timeIsDays", default=None)
     day: int | None = None
     
     # Chemical composition (optional in recipes)

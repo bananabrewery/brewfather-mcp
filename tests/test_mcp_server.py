@@ -170,8 +170,8 @@ def mock_brewfather_client():
     batch.fermentation_start_date = None
     batch.fermentation_end_date = None
     batch.bottling_date = None
-    batch.estimated_og = batch.estimated_fg = None
-    mock_recipe.og = mock_recipe.fg = None
+    batch.estimated_og = batch.estimated_fg = batch.estimated_abv = None
+    mock_recipe.og = mock_recipe.fg = mock_recipe.abv = None
     batch.og = None
     batch.fg = None
     batch.abv = None

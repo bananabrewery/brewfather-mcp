@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import AsyncMock
 
 import httpx
@@ -14,6 +15,7 @@ from brewfather_mcp.types.brewtracker import (
     BrewTrackerStep,
     LastReading,
 )
+from brewfather_mcp.types.inventory import InventoryCategory
 
 
 @pytest.fixture
@@ -192,3 +194,21 @@ async def test_summary_separates_invalid_records_and_unreachable_categories(
     assert "Yeasts: unavailable (request failed)" in text
     assert text.count("No positive stock") == 1
     assert "private" not in text + caplog.text
+
+
+@pytest.mark.asyncio
+async def test_inventory_detail_and_expiration_use_the_same_day(client, respx_mock):
+    item = {
+        "_id": "h",
+        "name": "Citra",
+        "inventory": 10,
+        "bestBeforeDate": {"_seconds": 1767223800},
+        "manufacturingDate": {"seconds": 1735689600},
+    }
+    respx_mock.get(f"{BASE_URL}/inventory/hops/h").respond(200, json=item)
+    respx_mock.get(f"{BASE_URL}/inventory/hops").respond(200, json=[item])
+    detail = await server.read_hops_detail("h")
+    assert "Best Before Date: 2025-12-31T23:30:00+00:00" in detail
+    assert "Manufacturing Date: 2025-01-01T00:00:00+00:00" in detail
+    summary = await server.inventory_expiration_report(category=InventoryCategory.HOPS, as_of=date(2025, 12, 31))
+    assert summary.entries[0].status == "today"

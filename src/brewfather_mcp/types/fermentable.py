@@ -24,6 +24,7 @@ class FermentableDetail(FermentableBase, VersionedModel):
     percentage: float | None = None
     time: float | None = None
     time_unit: str | None = Field(alias="timeUnit", default=None)
+    time_is_days: bool | None = Field(alias="timeIsDays", default=None)
     use: str | None = None
     color: float | None = None
     potential: float | None = None

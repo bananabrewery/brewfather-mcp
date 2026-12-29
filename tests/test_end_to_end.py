@@ -551,3 +551,58 @@ async def test_anonymous_sensor_summary_shows_readings_without_trends(
         and "Unidentified sensor" in summary
         and "TREND ANALYSIS" not in summary
     )
+
+
+@pytest.mark.asyncio
+async def test_batch_detail_agrees_with_history_on_abv_and_recipe_id(client, respx_mock):
+    base = dict(BATCH, status="Completed", estimatedAbv=5.5, abv=4, recipeId="original")
+    respx_mock.get(f"{BASE_URL}/batches/b").respond(200, json=base)
+    respx_mock.get(f"{BASE_URL}/batches/c").respond(
+        200, json=dict(base, _id="c", measuredAbv=None)
+    )
+    report = await server.compare_batches("b", "c")
+    delta = report.first.metrics["abv_pct"].deviation
+    detail = await server.read_batch_detail("b")
+    assert f"Measured ABV: 6.0% ({delta:+.2f} pp)" in detail
+    assert f"Recipe ID: {report.first.recipe_id}" in detail
+    assert "ABV: 5.5% (target)" in await server.read_batch_detail("c")
+
+
+@pytest.mark.asyncio
+async def test_summary_does_not_hide_conflict_at_limit(client, respx_mock):
+    rows = [
+        {"type": "manual", "time": t, "sg": sg, "temp": temp}
+        for t, sg, temp in [(0, 1.05, 18), (0, 1.01, 18), (1, 1.01, 19), (2, 1.01, 20)]
+    ]
+    respx_mock.get(f"{BASE_URL}/batches/b/readings").respond(200, json=rows)
+    summary = await server.get_batch_readings_summary("b", limit=3)
+    assert "Specific Gravity:" not in summary
+    assert "Rising (+2.0°C)" in summary and "Showing latest 3 readings" in summary
+
+
+@pytest.mark.asyncio
+async def test_legacy_addition_days_agree_across_views(client, respx_mock):
+    legacy = dict(name="A", time=2, timeIsDays=True, use="Mash", amount=1)
+    explicit = dict(legacy, name="B", timeUnit="min")
+    respx_mock.get(f"{BASE_URL}/recipes/r").respond(
+        200, json=dict(RECIPE, hops=[legacy, explicit], fermentables=[legacy])
+    )
+    report = await server.analyze_recipe("r")
+    assert [line.time_unit for line in report.additions[:3]] == ["days", "days", "min"]
+    text = await server.read_recipe_detail("r")
+    assert text.count("for 2 days") == 2 and "for 2 min" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"measuredOg": True},
+        {"estimatedAbv": False},
+        {"recipe": dict(RECIPE, efficiency=True)},
+    ],
+)
+async def test_batch_detail_rejects_boolean_measurements(client, respx_mock, fields):
+    respx_mock.get(f"{BASE_URL}/batches/b").respond(200, json={**BATCH, **fields})
+    with pytest.raises(ToolError, match="Invalid data for get_batch_detail"):
+        await server.mcp.call_tool("get_batch_detail", {"batch_id": "b"})
