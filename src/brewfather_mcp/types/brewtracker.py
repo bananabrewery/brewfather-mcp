@@ -16,6 +16,10 @@ class BrewTrackerStep(BaseModel):
     tooltip: Optional[str] = None
     pause_before: bool = Field(alias="pauseBefore", default=False)
     final: Optional[bool] = None
+    active: bool | None = None
+    button_text: str | None = Field(alias="buttonText", default=None)
+    start_time: int | None = Field(alias="startTime", default=None)
+    end_time: int | None = Field(alias="endTime", default=None)
 
     model_config = {
         "populate_by_name": True,
@@ -28,8 +32,9 @@ class BrewTrackerStage(BaseModel):
     type: str  # e.g., "tracker"
     duration: int  # Duration in seconds
     step: int  # Current step index
-    position: int  # Current position in seconds
+    position: int  # Position index
     paused: bool
+    start: int | None = None
     steps: List[BrewTrackerStep]
 
     model_config = {
@@ -44,7 +49,7 @@ class BrewTrackerStatus(BaseModel):
     stage: int = 0  # Current stage index
     hidden: bool = False
     alarm: bool = False
-    active: bool = False
+    active: bool | None = None
     completed: bool = False
     enabled: bool = True
     notify: bool = True

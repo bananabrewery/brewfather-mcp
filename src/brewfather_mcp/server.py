@@ -863,13 +863,14 @@ async def get_batch_brewtracker(batch_id: str) -> str:
         tracker = await brewfather_client.get_batch_brewtracker(batch_id)
         
         # Handle case where no brewtracker data exists
-        if not tracker.name or not tracker.stages:
+        if not tracker.stages:
             return f"No brewtracker data available for batch {batch_id}. This batch may not have brewing process tracking enabled."
         
-        formatted_response = f"""BREWING PROCESS TRACKER: {tracker.name}
+        status = "UNKNOWN" if tracker.active is None else ("ACTIVE" if tracker.active else "INACTIVE")
+        formatted_response = f"""BREWING PROCESS TRACKER: {tracker.name or batch_id}
 {'='*60}
 
-Status: {'ACTIVE' if tracker.active else 'INACTIVE'} | Stage {tracker.stage + 1} of {len(tracker.stages)}
+Status: {status} | Stage {tracker.stage + 1} of {len(tracker.stages)}
 Completed: {'Yes' if tracker.completed else 'No'} | Notifications: {'On' if tracker.notify else 'Off'}
 
 """
@@ -877,17 +878,17 @@ Completed: {'Yes' if tracker.completed else 'No'} | Notifications: {'On' if trac
         for i, stage in enumerate(tracker.stages):
             status_icon = "🔄" if i == tracker.stage and tracker.active else "✅" if i < tracker.stage else "⏳"
             formatted_response += f"{status_icon} STAGE {i + 1}: {stage.name.upper()}\n"
-            formatted_response += f"Duration: {stage.duration // 60} min | Current Step: {stage.step + 1}/{len(stage.steps)}\n"
-            formatted_response += f"Position: {stage.position // 60} min {'(PAUSED)' if stage.paused else ''}\n\n"
+            formatted_response += f"Duration: {stage.duration / 60:g} min | Current Step: {stage.step + 1}/{len(stage.steps)}\n"
+            formatted_response += f"Position index: {stage.position} {'(PAUSED)' if stage.paused else ''}\n\n"
             
             for j, step in enumerate(stage.steps):
                 step_icon = "▶️" if i == tracker.stage and j == stage.step and tracker.active else "✅" if j < stage.step or i < tracker.stage else "⏸️"
                 step_name = step.name if step.name else f"{step.type.title()} Step"
                 formatted_response += f"  {step_icon} {step_name}"
                 
-                if step.time > 0:
-                    formatted_response += f" @ {step.time // 60} min"
-                if step.value:
+                if step.time is not None:
+                    formatted_response += f" @ {step.time / 60:g} min"
+                if step.value is not None:
                     formatted_response += f" ({step.value}°C)"
                 formatted_response += "\n"
                 
