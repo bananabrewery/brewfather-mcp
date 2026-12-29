@@ -10,7 +10,7 @@ from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.transport import AccessMode, RateLimitError, retry_delay
 
 
-@pytest.mark.parametrize("mode, count", [("readonly", 18), ("readwrite", 23), ("full", 23)])
+@pytest.mark.parametrize("mode, count", [("readonly", 18), ("readwrite", 33), ("full", 33)])
 def test_registered_tools(mode, count):
     # Import in a clean process so registration happens with the requested mode.
     script = """
@@ -29,8 +29,8 @@ asyncio.run(check())
     names = set(result.stdout.splitlines())
     assert len(names) == count
     assert "inventory_summary" in names
-    writes = {name for name in names if name.startswith("update_")}
-    assert len(writes) == (0 if mode == "readonly" else 5)
+    writes = {name for name in names if name.startswith(("create_", "update_"))}
+    assert len(writes) == (0 if mode == "readonly" else 15)
 
 
 def test_modes(monkeypatch):
@@ -51,6 +51,14 @@ async def test_readonly_blocks_requests(monkeypatch, respx_mock):
         await client.update_hop_inventory("hop", 10)
     with pytest.raises(PermissionError):
         await client.update_batch_detail("batch", {"status": "Completed"})
+    with pytest.raises(PermissionError):
+        await client.create_recipe({"name": "Test"}, source_recipe_id="r")
+    with pytest.raises(PermissionError):
+        await client.update_recipe("recipe", append_ingredients={"hops": [{"name": "Hop"}]})
+    with pytest.raises(PermissionError):
+        await client.create_inventory_item("hops", {"name": "Test"})
+    with pytest.raises(PermissionError):
+        await client.update_hop_inventory("hop", inventory_adjust=-5)
     assert not respx_mock.calls
 
 
