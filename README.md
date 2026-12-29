@@ -188,7 +188,16 @@ The server tracks a rolling [500 requests per hour](https://docs.brewfather.app/
 
 These calls change data in Brewfather. Check the target ID and values before approving a write.
 
-- `update_batch(batch_id, ...)` updates status or measured values such as `measuredOg`, `measuredFg` and `measuredBatchSize`.
+For `update_batch`, supply `batch_id` and only fields you want to change. **An explicit JSON `null` clears that measurement.** Omitted fields are left unchanged. For example, `{"batch_id":"your-batch-id","measuredFg":null}` removes the final gravity measurement. Status cannot be cleared.
+
+| Fields | Accepted values |
+| --- | --- |
+| `status` | Same six states as `list_batches` |
+| `measuredMashPh` | 0–14 |
+| `measuredFirstWortGravity`, `measuredPreBoilGravity`, `measuredPostBoilGravity`, `measuredOg`, `measuredFg` | 0.1–1.9 SG |
+| `measuredBoilSize`, `measuredKettleSize`, `measuredFermenterTopUp`, `measuredBatchSize`, `measuredBottlingSize` | Liters, zero or greater |
+| `carbonationTemp` | −50 to 100 °C |
+
 - `update_fermentable_inventory`, `update_hop_inventory`, `update_yeast_inventory` and `update_misc_inventory` take `item_id` and `inventory_amount`. Supply the new stock level as an absolute value.
 
 ## Development

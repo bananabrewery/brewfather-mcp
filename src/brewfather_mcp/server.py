@@ -739,55 +739,52 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         raise
 
 
+# FastMCP supplies defaults even for missing arguments. Use a factory so
+# omitted values never turn into explicit JSON nulls in the PATCH body.
+_OMITTED = Field(default_factory=lambda: _OMITTED)
+
+
 @write_tool(
     name="update_batch",
-    description="Updates a batch's status or measured values.",
+    description=(
+        "Update a batch status or measured values. Omit unchanged fields. "
+        "Explicit null clears a measurement. Use liters, SG, pH and °C."
+    ),
 )
 async def update_batch(
     batch_id: str,
-    status: Optional[str] = None,
-    measuredMashPh: Optional[float] = None,
-    measuredBoilSize: Optional[float] = None,
-    measuredFirstWortGravity: Optional[float] = None,
-    measuredPreBoilGravity: Optional[float] = None,
-    measuredPostBoilGravity: Optional[float] = None,
-    measuredKettleSize: Optional[float] = None,
-    measuredOg: Optional[float] = None,
-    measuredFermenterTopUp: Optional[float] = None,
-    measuredBatchSize: Optional[float] = None,
-    measuredFg: Optional[float] = None,
-    measuredBottlingSize: Optional[float] = None,
-    carbonationTemp: Optional[float] = None,
+    status: Status = _OMITTED,
+    measuredMashPh: MashPh | None = _OMITTED,
+    measuredBoilSize: Volume | None = _OMITTED,
+    measuredFirstWortGravity: Gravity | None = _OMITTED,
+    measuredPreBoilGravity: Gravity | None = _OMITTED,
+    measuredPostBoilGravity: Gravity | None = _OMITTED,
+    measuredKettleSize: Volume | None = _OMITTED,
+    measuredOg: Gravity | None = _OMITTED,
+    measuredFermenterTopUp: Volume | None = _OMITTED,
+    measuredBatchSize: Volume | None = _OMITTED,
+    measuredFg: Gravity | None = _OMITTED,
+    measuredBottlingSize: Volume | None = _OMITTED,
+    carbonationTemp: CarbonationTemp | None = _OMITTED,
 ) -> str:
-    logger.info(f"received request to update batch: {batch_id}")
-    update_data = {}
-    if status:
-        update_data["status"] = status
-    if measuredMashPh is not None:
-        update_data["measuredMashPh"] = measuredMashPh
-    if measuredBoilSize is not None:
-        update_data["measuredBoilSize"] = measuredBoilSize
-    if measuredFirstWortGravity is not None:
-        update_data["measuredFirstWortGravity"] = measuredFirstWortGravity
-    if measuredPreBoilGravity is not None:
-        update_data["measuredPreBoilGravity"] = measuredPreBoilGravity
-    if measuredPostBoilGravity is not None:
-        update_data["measuredPostBoilGravity"] = measuredPostBoilGravity
-    if measuredKettleSize is not None:
-        update_data["measuredKettleSize"] = measuredKettleSize
-    if measuredOg is not None:
-        update_data["measuredOg"] = measuredOg
-    if measuredFermenterTopUp is not None:
-        update_data["measuredFermenterTopUp"] = measuredFermenterTopUp
-    if measuredBatchSize is not None:
-        update_data["measuredBatchSize"] = measuredBatchSize
-    if measuredFg is not None:
-        update_data["measuredFg"] = measuredFg
-    if measuredBottlingSize is not None:
-        update_data["measuredBottlingSize"] = measuredBottlingSize
-    if carbonationTemp is not None:
-        update_data["carbonationTemp"] = carbonationTemp
-
+    fields = {
+        "status": status,
+        "measuredMashPh": measuredMashPh,
+        "measuredBoilSize": measuredBoilSize,
+        "measuredFirstWortGravity": measuredFirstWortGravity,
+        "measuredPreBoilGravity": measuredPreBoilGravity,
+        "measuredPostBoilGravity": measuredPostBoilGravity,
+        "measuredKettleSize": measuredKettleSize,
+        "measuredOg": measuredOg,
+        "measuredFermenterTopUp": measuredFermenterTopUp,
+        "measuredBatchSize": measuredBatchSize,
+        "measuredFg": measuredFg,
+        "measuredBottlingSize": measuredBottlingSize,
+        "carbonationTemp": carbonationTemp,
+    }
+    update_data = batch_patch.validate_python({
+        key: value for key, value in fields.items() if value is not _OMITTED
+    })
     if not update_data:
         return "No update parameters provided."
 

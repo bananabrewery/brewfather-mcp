@@ -99,7 +99,7 @@ async def test_http_error_handling_patch(
         return_value=httpx.Response(401)
     )
     with pytest.raises(httpx.HTTPStatusError):
-        await client.update_batch_detail(batch_id, {"status": "Failed"})
+        await client.update_batch_detail(batch_id, {"status": "Completed"})
 
 
 class TestFermentables:

@@ -112,3 +112,30 @@ async def test_invalid_queries(name, params, respx_mock):
     assert not respx_mock.calls
 
 
+async def test_update_batch_explicit_null_and_omissions(respx_mock):
+    route = respx_mock.patch(f"{BASE_URL}/batches/b").respond(200, text="Updated")
+    changes = {"measuredFg": None, "measuredMashPh": 0, "measuredBatchSize": 0,
+               "carbonationTemp": -50, "measuredOg": 1.9, "status": "Fermenting"}
+    await call("update_batch", batch_id="b", **changes)
+    assert json.loads(route.calls.last.request.content) == changes
+    await call("update_batch", batch_id="b", measuredOg=None)
+    assert json.loads(route.calls.last.request.content) == {"measuredOg": None}
+    await call("update_batch", batch_id="b")
+    assert route.call_count == 2
+
+
+@pytest.mark.parametrize("patch", [
+    {"status": "Unknown"}, {"status": None}, {"measuredMashPh": 14.1},
+    {"measuredFirstWortGravity": 0}, {"measuredPostBoilGravity": 2},
+    {"measuredPreBoilGravity": 0.099}, {"measuredOg": True}, {"measuredFg": -1},
+    {"measuredKettleSize": -1}, {"measuredBoilSize": -1}, {"measuredBatchSize": -1},
+    {"measuredFermenterTopUp": -1}, {"measuredBottlingSize": -1}, {"carbonationTemp": 101},
+])
+async def test_invalid_batch_updates(client, patch, respx_mock):
+    with pytest.raises(ToolError):
+        await call("update_batch", batch_id="b", **patch)
+    with pytest.raises(ValidationError):
+        await client.update_batch_detail("b", patch)
+    assert not respx_mock.calls
+
+

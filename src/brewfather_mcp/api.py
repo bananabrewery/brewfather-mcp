@@ -152,8 +152,13 @@ class BrewfatherClient:
         return BatchDetail.model_validate_json(json_response)
 
     async def update_batch_detail(self, id: str, data: dict) -> None:
+        if not id.strip() or id in {".", ".."} or any(ch in id for ch in "/?#\\"):
+            raise ValueError("Invalid batch ID")
+        payload = batch_patch.validate_python(data)
+        if not payload:
+            raise ValueError("No update parameters provided")
         url = self._build_url("batches", id=id)
-        await self._make_patch_request(url, data)
+        await self._make_patch_request(url, payload)
 
     # Recipe endpoints
     async def get_recipes_list(
