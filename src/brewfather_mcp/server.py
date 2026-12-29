@@ -918,15 +918,14 @@ async def get_batch_last_reading(batch_id: str) -> str:
     try:
         reading = await brewfather_client.get_batch_last_reading(batch_id)
         
-        from datetime import datetime
         reading_time = datetime.fromtimestamp(reading.time / 1000).strftime("%Y-%m-%d %H:%M:%S")
         
         formatted_response = f"""LATEST SENSOR READING
 {'='*40}
 
-Device: {reading.name} ({reading.device_type})
+Device: {reading.name or reading.id or reading.type} ({reading.device_type or reading.type})
 Reading Time: {reading_time}
-Device ID: {reading.id}
+Device ID: {display(reading.id)}
 
 MEASUREMENTS:
 -------------"""
@@ -938,9 +937,8 @@ MEASUREMENTS:
             formatted_response += f"\n🍺  Specific Gravity: {reading.sg:.4f}"
             
         if reading.battery is not None:
-            battery_icon = "🔋" if reading.battery > 50 else "🪫" if reading.battery > 20 else "🚨"
-            formatted_response += f"\n{battery_icon}  Battery: {reading.battery:.1f}%"
-            
+            formatted_response += f"\nBattery (device value): {reading.battery:g}"
+
         if reading.rssi is not None:
             signal_icon = "📶" if reading.rssi > -50 else "📊" if reading.rssi > -70 else "📱"
             formatted_response += f"\n{signal_icon}  Signal: {reading.rssi:.1f} dBm"
@@ -951,6 +949,10 @@ MEASUREMENTS:
         if reading.ph is not None:
             formatted_response += f"\n🧪  pH: {reading.ph}"
             
+        if reading.angle is not None:
+            formatted_response += f"\nAngle: {reading.angle}°"
+        if reading.comment:
+            formatted_response += f"\nComment: {reading.comment}"
         if reading.pressure is not None:
             formatted_response += f"\n⚡  Pressure: {reading.pressure}"
         
@@ -968,15 +970,16 @@ MEASUREMENTS:
 async def get_batch_readings_summary(batch_id: str, limit: int = 10) -> str:
     """Get summary of recent readings with trends"""
     try:
+        if limit < 1:
+            raise ValueError("limit must be positive")
         readings = await brewfather_client.get_batch_readings(batch_id)
         
         if not readings.root:
             return "No sensor readings found for this batch."
         
         # Get the most recent readings (limited to avoid huge responses)
-        recent_readings = readings.root[-limit:] if len(readings.root) > limit else readings.root
+        recent_readings = sorted(readings.root, key=lambda reading: reading.time)[-limit:]
         
-        from datetime import datetime
         
         formatted_response = f"""RECENT SENSOR READINGS SUMMARY
 {'='*50}
@@ -997,7 +1000,7 @@ Showing latest {len(recent_readings)} readings:
             if reading.sg is not None:
                 line += f" | SG {reading.sg:.4f}"
             if reading.battery is not None:
-                line += f" | {reading.battery:.0f}%"
+                line += f" | Battery: {reading.battery:g}"
                 
             formatted_response += line + "\n"
         

@@ -75,6 +75,15 @@ async def test_measured_values(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_sensor_units_and_order(client, monkeypatch):
+    data = {"type": "iSpindel", "battery": 4.082, "time": 10000, "temp": 0}
+    monkeypatch.setattr(client, "get_batch_last_reading", AsyncMock(return_value=LastReading(**data)))
+    readings = BatchReadingsList.model_validate([data, {"time": 1, "type": "manual", "temp": 10}])
+    monkeypatch.setattr(client, "get_batch_readings", AsyncMock(return_value=readings))
+    for text in [await server.get_batch_last_reading("b"), await server.get_batch_readings_summary("b", 1)]:
+        assert "4.082" in text and "%" not in text and "10.0°C" not in text
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("size,expected", [(10, 4), (100, 8)])
 async def test_summary_calls(client, respx_mock, size, expected):

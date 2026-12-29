@@ -76,7 +76,7 @@ class BatchReading(BaseModel):
     # Sensor data (optional depending on device type)
     temp: Optional[float] = None  # Temperature in Celsius
     sg: Optional[float] = None  # Specific gravity
-    battery: Optional[float] = None  # Battery percentage
+    battery: Optional[float] = None  # Unit depends on the device
     rssi: Optional[float] = None  # Signal strength
     target_temp: Optional[float] = Field(alias="target_temp", default=None)
     
