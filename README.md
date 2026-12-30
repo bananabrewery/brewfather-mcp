@@ -44,7 +44,12 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 
 You need a Brewfather account with API access and an MCP client. Choose one of the following setups and run the remaining commands in the directory you create.
 
-**Docker Compose with the prebuilt image** requires Docker with Compose v2. Download the two setup files from the [release](https://github.com/bananabrewery/brewfather-mcp/releases/latest) in a new directory. The Compose file pins the matching image version.
+**Docker Compose with the prebuilt image** requires Docker with Compose v2. From **Assets** in the [latest release](https://github.com/bananabrewery/brewfather-mcp/releases/latest), download these two files into the same empty directory.
+
+1. [`docker-compose.yaml`](https://github.com/bananabrewery/brewfather-mcp/releases/latest/download/docker-compose.yaml) defines the service and pins the Docker image to that release. Keep this filename.
+2. [`.env.example`](https://github.com/bananabrewery/brewfather-mcp/releases/latest/download/env.example) is the configuration template. GitHub lists it as `.env.example` but downloads it as `env.example`. Save it as `.env.example` **with the leading dot**.
+
+You can also run these commands to download both files with the correct names.
 
 ```bash
 mkdir brewfather-mcp-docker && cd brewfather-mcp-docker &&
@@ -52,7 +57,7 @@ mkdir brewfather-mcp-docker && cd brewfather-mcp-docker &&
   curl -fsSL https://github.com/bananabrewery/brewfather-mcp/releases/latest/download/env.example -o .env.example
 ```
 
-Continue with [credentials](#configure-brewfather), then [start Compose](#docker-compose). If downloading manually, save `env.example` as `.env.example`.
+Next, [copy `.env.example` to `.env` and add your credentials](#configure-brewfather), then [start Compose](#docker-compose).
 
 **For local Python, stdio or building from source**, clone the repository.
 

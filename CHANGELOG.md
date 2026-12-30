@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 (2026-12-30)
+
+- Added direct links to both [Docker setup files](README.md#quick-start) and clarified how to save the environment template.
+- Automated publication of the Python packages, standalone Compose files and tested Linux AMD64 and ARM64 images. One `SHA256SUMS` file covers all four downloadable assets.
+- Updated the Docker base image to Python 3.15 slim and added Gitleaks to CI.
+
 ## 1.0.0 (2026-12-30)
 
 Banana Brewery’s first public release includes 52 MCP tools and five prompts. The default `readwrite` mode exposes 46 tools. [Choose a mode](README.md#mcp-permissions) before connecting your client.
