@@ -7,6 +7,8 @@ from urllib.parse import urlencode
 
 from pydantic import ConfigDict, Field, TypeAdapter, with_config
 
+from .errors import InvalidData
+
 DEFAULT_LIST_LIMIT = 100
 API_PAGE_SIZE = 50
 
@@ -51,7 +53,7 @@ def field_names(include: Fields) -> str:
     fields = include.split(",") if isinstance(include, str) else include
     names = [name.strip() for name in fields]
     if not names or any(not part.isidentifier() for name in names for part in name.split(".")):
-        raise ValueError("include must contain field names such as recipe.mash")
+        raise InvalidData("include must contain field names such as recipe.mash")
     return ",".join(dict.fromkeys(names))
 
 
@@ -70,9 +72,9 @@ class ListQueryParams:
 
     def __post_init__(self):
         if self.limit < 1:
-            raise ValueError("limit must be positive")
+            raise InvalidData("limit must be positive")
         if self.complete and self.include is not None:
-            raise ValueError("Choose complete or include, not both")
+            raise InvalidData("Choose complete or include, not both")
         if self.include is not None:
             self.include = field_names(self.include)
         if self.order_by is not None:
@@ -82,7 +84,7 @@ class ListQueryParams:
         if self.status is not None:
             self.status = status_value.validate_python(self.status)
         if sum(bool(flag) for flag in (self.inventory_exists, self.inventory_negative, self.inventory_zero)) > 1:
-            raise ValueError("Select only one inventory filter")
+            raise InvalidData("Select only one inventory filter")
 
     def as_query_param_str(self) -> str:
         return urlencode({

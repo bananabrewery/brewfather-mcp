@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Migrated the MCP Python SDK from 1.30.0 to 2.4.1. The server keeps all 52 tools, 13 structured results, five prompts and three permission modes. Generated schema titles may disappear.
+- Kept the stdio and SSE connection settings. Added regression tests for both protocol paths, deletion isolation, HTTP host and origin checks, and structured results.
+- Preserved actionable validation, rate limit and request budget errors while keeping upstream exception details out of tool responses and routine logs.
+
 ## 1.0.1 (2026-12-30)
 
 - Added direct links to both [Docker setup files](README.md#quick-start) and clarified how to save the environment template.

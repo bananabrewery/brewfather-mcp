@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .errors import InvalidData
 from .types.inventory import InventoryCategory
 from .types.recipe import RecipeDetail
 from .units import UnitError, convert_amount, ingredient_unit
@@ -110,7 +111,7 @@ class IngredientIndex:
             for row in rows:
                 item = Ingredient.model_validate(row)
                 if not item.id or not item.id.strip() or (kind, item.id) in self._ids:
-                    raise ValueError(f"Missing or duplicate inventory ID in {kind}")
+                    raise InvalidData(f"Missing or duplicate inventory ID in {kind}")
                 self._ids[kind, item.id] = item
                 self._names[kind, normalize_name(item.name)].append(item.id)
 

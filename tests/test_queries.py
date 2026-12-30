@@ -2,7 +2,7 @@ import json
 
 import httpx
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
 from brewfather_mcp import server
@@ -20,7 +20,7 @@ def client(monkeypatch):
 
 async def call(name, **kwargs):
     result = await server.mcp.call_tool(name, kwargs)
-    return result[0].text
+    return result.content[0].text
 
 
 RESOURCES = [

@@ -66,6 +66,8 @@ git clone https://github.com/bananabrewery/brewfather-mcp.git
 cd brewfather-mcp
 ```
 
+**Upgrading a source checkout to the MCP 2.x Python SDK?** Run `uv sync --locked` or rebuild the Docker image from your checkout, then reconnect. Keep your existing `.env`, stdio command or SSE URL. For HTTP, select **SSE** with `/sse`. [Streamable HTTP](docs/architecture.md#sdk-and-session-lifetime) is not enabled. The prebuilt image follows the latest published release.
+
 **Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its SSE address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
 | Use case | Requirements | Client connection |

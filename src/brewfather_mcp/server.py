@@ -8,16 +8,16 @@ from decimal import Decimal
 from typing import Annotated
 
 from dotenv import load_dotenv
-from httpx import HTTPStatusError
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
-from mcp.server.fastmcp.prompts.base import Message
+from httpx import HTTPStatusError, RequestError
+from mcp.server.mcpserver import Context, MCPServer, Message
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
 from brewfather_mcp import fermentation, history, planning, recipe_analysis, stock
 from brewfather_mcp.api import BrewfatherClient
 from brewfather_mcp.deletions import DeletionSession, register_delete_tools
+from brewfather_mcp.errors import AccessDenied, InvalidData, OperationFailed
 from brewfather_mcp.formatter import (
     display,
     duration,
@@ -62,6 +62,7 @@ from brewfather_mcp.writes import (
 
 # HTTP request URLs and SSE session IDs should stay out of routine logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 _ = load_dotenv()
@@ -89,9 +90,9 @@ ANALYSIS_TOOLS = {
 STRUCTURED_TOOLS = INVENTORY_TOOLS | ANALYSIS_TOOLS
 
 
-class BrewfatherMCP(FastMCP):
-    async def call_tool(self, name, arguments):
-        # FastMCP parses strings such as "null" before Pydantic validation and
+class BrewfatherMCP(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        # MCPServer parses strings such as "null" before Pydantic validation and
         # silently drops unknown arguments. Check intent before conversion.
         arguments = arguments or {}
         tool = self._tool_manager.get_tool(name)
@@ -107,7 +108,7 @@ class BrewfatherMCP(FastMCP):
                 raise ToolError(f"Use JSON null instead of the string 'null' for {key}")
         try:
             with brewfather_client.transport.tool_call():
-                return await super().call_tool(name, arguments)
+                return await super().call_tool(name, arguments, context)
         except ToolError as exc:
             # Validation errors can embed entire records, including private notes.
             cause = exc.__cause__
@@ -115,10 +116,19 @@ class BrewfatherMCP(FastMCP):
                 error = cause.errors(include_input=False, include_context=False)[0]
                 field = ".".join(map(str, error["loc"])) or "record"
                 raise ToolError(f"Invalid data for {name} at {field} ({error['type']})") from None
-            raise
+            if isinstance(cause, (InvalidData, OperationFailed, AccessDenied)):
+                raise ToolError(str(cause)) from None
+            if isinstance(cause, HTTPStatusError):
+                raise ToolError(f"Brewfather returned HTTP {cause.response.status_code}") from None
+            if isinstance(cause, RequestError):
+                raise ToolError("Request failed. Check Brewfather before retrying a write.") from None
+            # Re-raising the SDK's UnexpectedToolError logs the original traceback,
+            # which may contain a private URL or a value from a Brewfather record.
+            logger.error("Unexpected %s in %s", type(cause).__name__, name)
+            raise ToolError(f"Error executing tool {name}") from None
 
 
-mcp = BrewfatherMCP("BrewfatherMCP", host="127.0.0.1", lifespan=lifespan)
+mcp = BrewfatherMCP("BrewfatherMCP", lifespan=lifespan)
 
 
 def write_tool(*, method="PATCH", **kwargs):
@@ -485,10 +495,9 @@ Rev: {item.rev}
     name="inventory_summary",
     description="Summarize positive stock, up to limit items per category (default 100).",
 )
-async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
+async def inventory_summary(ctx: Context, limit: int = DEFAULT_LIST_LIMIT) -> str:
     if limit < 1:
-        raise ValueError("limit must be positive")
-    ctx = mcp.get_context()
+        raise InvalidData("limit must be positive")
     categories = (
         ("Fermentables", get_fermentables_summary),
         ("Hops", get_hops_summary),
@@ -523,7 +532,7 @@ async def inventory_summary(limit: int = DEFAULT_LIST_LIMIT) -> str:
     return "\n---\n".join(sections)
 
 
-_READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
+_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False)
 
 
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
@@ -941,7 +950,7 @@ Tags: {', '.join(map(str, item.tags)) if item.tags else 'None'}
         raise
 
 
-# FastMCP supplies defaults even for missing arguments. Use a factory so
+# MCPServer supplies defaults even for missing arguments. Use a factory so
 # omitted values never turn into explicit JSON nulls in the PATCH body.
 _OMITTED = Field(default_factory=lambda: _OMITTED)
 
@@ -1380,7 +1389,7 @@ def _timestamp_ms(value: int | str | None) -> int | None:
         return int(value)
     date = datetime.fromisoformat(value)
     if date.tzinfo is None:
-        raise ValueError("Include a timezone offset or Z in ISO timestamps")
+        raise InvalidData("Include a timezone offset or Z in ISO timestamps")
     return round(date.timestamp() * 1000)
 
 
@@ -1396,7 +1405,7 @@ async def _filtered_readings(
     start = _timestamp_ms(start_time)
     end = _timestamp_ms(end_time)
     if start is not None and end is not None and start > end:
-        raise ValueError("start_time must not exceed end_time")
+        raise InvalidData("start_time must not exceed end_time")
     readings = await brewfather_client.get_batch_readings(batch_id)
     matches = (
         row for row in readings.root
@@ -1429,7 +1438,7 @@ async def get_batch_readings(
     reading_type: str | None = None,
 ) -> str:
     if limit is not None and limit < 1:
-        raise ValueError("limit must be positive")
+        raise InvalidData("limit must be positive")
     matches = await _filtered_readings(batch_id, start_time, end_time, device_id, reading_type)
     if limit is not None:
         matches = matches[-limit:]
@@ -1452,7 +1461,7 @@ async def get_batch_readings_summary(
     """Get summary of recent readings with trends."""
     try:
         if limit < 1:
-            raise ValueError("limit must be positive")
+            raise InvalidData("limit must be positive")
         readings = await _filtered_readings(batch_id, start_time, end_time, device_id, reading_type)
         if not readings:
             return "No matching readings found for this batch."
@@ -1546,7 +1555,7 @@ async def compare_batches(batch_id: ResourceId, other_batch_id: ResourceId) -> h
     Missing observations produce nulls. Use list_batches for IDs.
     """
     if batch_id == other_batch_id:
-        raise ValueError("Choose two distinct batches")
+        raise InvalidData("Choose two distinct batches")
     first, second = await parallel(
         brewfather_client.get_history_batch(key) for key in (batch_id, other_batch_id)
     )
@@ -1567,7 +1576,7 @@ async def analyze_brewing_history(
     Signed deviations are measured minus target. Percentage differences are percentage points.
     """
     if start_date and end_date and start_date > end_date:
-        raise ValueError("start_date must be on or before end_date")
+        raise InvalidData("start_date must be on or before end_date")
     batches = await brewfather_client.get_brewing_history(include_archived)
     return history.analyze(batches, recipe_id, start_date, end_date, include_archived, group_by)
 

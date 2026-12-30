@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .api import BrewfatherClient
+from .errors import InvalidData
 from .ingredients import identifying_fields, normalize_name, unmatched_key
 from .stock import InventorySnapshot, best_before_date, unit_price
 from .types.analysis import Addition, AnalysisRecipe
@@ -222,7 +223,7 @@ class ScalingPreview(BaseModel):
 
 def scale(recipe: AnalysisRecipe, target: Decimal) -> ScalingPreview:
     if not recipe.batch_size or recipe.batch_size < 0:
-        raise ValueError("A positive recipe batchSize is required for scaling")
+        raise InvalidData("A positive recipe batchSize is required for scaling")
     report = analyze(recipe)
     additions = []
     for row in report.additions:
@@ -373,11 +374,11 @@ async def substitutes(
 ) -> SubstitutionReport:
     items = getattr(recipe, category)
     if index >= len(items):
-        raise ValueError("No addition at this zero-based ingredient index")
+        raise InvalidData("No addition at this zero-based ingredient index")
     item = items[index]
     original = line(category, index, item)
     if not item.amount or item.amount < 0 or not original.unit:
-        raise ValueError("The addition needs a positive amount and unit")
+        raise InvalidData("The addition needs a positive amount and unit")
     stock = await InventorySnapshot.load(
         client, [category], positive_only=False, analysis=True
     )

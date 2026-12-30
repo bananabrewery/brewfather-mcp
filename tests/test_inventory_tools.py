@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -33,18 +33,16 @@ def client(monkeypatch):
 
 @pytest.fixture
 async def session(client, respx_mock):
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as connection:
+    async with Client(server.mcp) as connection:
         yield connection
     assert all(call.request.method == "GET" for call in respx_mock.calls)
 
 
 async def call(session, tool, **params):
     result = await session.call_tool(tool, params)
-    assert not result.isError, result.content
-    assert result.structuredContent == json.loads(result.content[0].text)
-    return result.structuredContent
+    assert not result.is_error, result.content
+    assert result.structured_content == json.loads(result.content[0].text)
+    return result.structured_content
 
 
 def recipe(router, key, **groups):
@@ -62,8 +60,8 @@ async def test_read_tools_advertise_structured_contract(session):
     planning = [t for t in tools if t.name in server.INVENTORY_TOOLS]
     assert len(planning) == 5
     for tool in planning:
-        assert tool.outputSchema["type"] == "object"
-        assert tool.annotations.readOnlyHint and not tool.annotations.destructiveHint
+        assert tool.output_schema["type"] == "object"
+        assert tool.annotations.read_only_hint and not tool.annotations.destructive_hint
 
 
 async def test_shared_stock_charged_once(session, respx_mock):
@@ -287,8 +285,8 @@ async def test_inventory_failure_cannot_create_a_false_shortage(session, respx_m
     respx_mock.get(f"{BASE_URL}/inventory/hops").respond(403)
     result = await session.call_tool("generate_shopping_list", {"recipe_ids": ["r"]})
     assert (
-        result.isError
-        and result.structuredContent is None
+        result.is_error
+        and result.structured_content is None
         and "403" in result.content[0].text
     )
 
@@ -302,7 +300,7 @@ async def test_budget_fails_closed_even_when_last_page_is_full(
         respx_mock, "hops", *[{"_id": str(i), "name": "Other"} for i in range(50)]
     )
     result = await session.call_tool("check_recipe_inventory", {"recipe_id": "r"})
-    assert result.isError and "budget" in result.content[0].text
+    assert result.is_error and "budget" in result.content[0].text
     assert len(respx_mock.calls) == 2
 
 
@@ -455,7 +453,7 @@ async def test_valuation_reveals_partial_totals(session, respx_mock):
 )
 async def test_invalid_args_never_reach_api(session, respx_mock, tool, args):
     result = await session.call_tool(tool, args)
-    assert result.isError
+    assert result.is_error
     assert not respx_mock.calls
 
 
@@ -489,7 +487,7 @@ async def test_invalid_stock_is_not_cached(session, respx_mock):
         ]
     )
     bad = await session.call_tool("check_recipe_inventory", {"recipe_id": "r"})
-    assert bad.isError and "private" not in bad.content[0].text
+    assert bad.is_error and "private" not in bad.content[0].text
     good = await call(session, "check_recipe_inventory", recipe_id="r")
     assert good["brewable"] and route.call_count == 2
 
@@ -506,15 +504,13 @@ async def test_inventory_edit_refreshes_cached_plan(client, respx_mock):
     write = respx_mock.patch(f"{BASE_URL}/inventory/hops/h").respond(
         200, text="Updated"
     )
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as conn:
+    async with Client(server.mcp) as conn:
         before = await call(conn, "generate_shopping_list", recipe_ids=["r"])
         assert before["items"][0]["to_buy"] == "10"
         edit = await conn.call_tool(
             "update_hop_inventory", {"item_id": "h", "inventory_adjust": 10}
         )
-        assert not edit.isError
+        assert not edit.is_error
         after = await call(conn, "generate_shopping_list", recipe_ids=["r"])
         assert after["complete"] and not after["items"]
     assert write.call_count == 1 and hops.call_count == 2

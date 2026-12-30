@@ -4,8 +4,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from mcp.server.fastmcp import FastMCP
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
 
 from brewfather_mcp import deletions, server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -25,7 +24,7 @@ def client(monkeypatch):
 
 @pytest.fixture
 def app(client):
-    app = FastMCP("deletion-test", lifespan=server.lifespan)
+    app = server.BrewfatherMCP("deletion-test", lifespan=server.lifespan)
     register_delete_tools(app, client.transport.mode)
     return app
 
@@ -53,10 +52,10 @@ async def test_mcp_two_step_delete(app, respx_mock, tool, key, path):
     url = f"{BASE_URL}/{path}/item-1"
     respx_mock.get(url).respond(200, json={"_id": "item-1", "name": "Example", "notes": "private"})
     delete = respx_mock.delete(url).respond(200, text="Deleted")
-    async with create_connected_server_and_client_session(app._mcp_server) as session:
+    async with Client(app) as session:
         args = {key: "item-1"}
         response = await session.call_tool(tool, args)
-        assert not response.isError, response.content
+        assert not response.is_error, response.content
         preview = json.loads(response.content[0].text)
         assert preview["status"] == "confirmation_required"
         assert preview["id"] == "item-1"
@@ -65,23 +64,25 @@ async def test_mcp_two_step_delete(app, respx_mock, tool, key, path):
         assert not delete.called
         args.update(confirm=True, confirmation_token=preview["confirmation_token"])
         response = await session.call_tool(tool, args)
-        assert not response.isError
+        assert not response.is_error
         assert json.loads(response.content[0].text)["status"] == "deleted"
-        assert (await session.call_tool(tool, args)).isError
+        assert (await session.call_tool(tool, args)).is_error
     assert [c.request.method for c in respx_mock.calls] == ["GET", "GET", "DELETE"]
     assert not delete.calls.last.request.content
 
 
-async def test_confirmation_does_not_cross_connections(app, respx_mock):
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_confirmation_does_not_cross_connections(app, respx_mock, mode):
     respx_mock.get(f"{BASE_URL}/batches/b").respond(200, json={"_id": "b"})
-    async with create_connected_server_and_client_session(app._mcp_server) as first:
+    async with Client(app, mode=mode) as first:
         preview = await first.call_tool("delete_batch", {"batch_id": "b"})
         token = json.loads(preview.content[0].text)["confirmation_token"]
-        async with create_connected_server_and_client_session(app._mcp_server) as second:
+        async with Client(app, mode=mode) as second:
             result = await second.call_tool("delete_batch", {
                 "batch_id": "b", "confirm": True, "confirmation_token": token,
             })
-            assert result.isError
+            assert result.is_error and "this session" in result.content[0].text
+            assert token not in result.content[0].text
     assert len(respx_mock.calls) == 1
 
 

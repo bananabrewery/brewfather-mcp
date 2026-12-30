@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -16,7 +16,7 @@ def client(monkeypatch):
 
 async def call(tool, **params):
     result = await server.mcp.call_tool(tool, params)
-    return result[0].text
+    return result.content[0].text
 
 
 def body(route):

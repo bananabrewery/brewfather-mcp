@@ -4,7 +4,7 @@ import json
 from decimal import Decimal
 
 import pytest
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -22,18 +22,16 @@ def anyio_backend():
 async def session(monkeypatch, respx_mock):
     monkeypatch.setenv("BREWFATHER_MCP_MODE", "readonly")
     monkeypatch.setattr(server, "brewfather_client", BrewfatherClient())
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as conn:
+    async with Client(server.mcp) as conn:
         yield conn
     assert all(call.request.method == "GET" for call in respx_mock.calls)
 
 
 async def call(session, tool, **params):
     result = await session.call_tool(tool, params)
-    assert not result.isError, result.content
-    assert result.structuredContent == json.loads(result.content[0].text)
-    return result.structuredContent
+    assert not result.is_error, result.content
+    assert result.structured_content == json.loads(result.content[0].text)
+    return result.structured_content
 
 
 def recipe(router, key="r", **data):
@@ -52,9 +50,9 @@ async def test_analysis_contract(session):
     ]
     assert len(tools) == 8
     assert all(
-        t.outputSchema
-        and t.annotations.readOnlyHint
-        and not t.annotations.destructiveHint
+        t.output_schema
+        and t.annotations.read_only_hint
+        and not t.annotations.destructive_hint
         for t in tools
     )
 
@@ -116,7 +114,7 @@ async def test_empty_recipe_and_scaling_preconditions(session, respx_mock):
     result = await session.call_tool(
         "scale_recipe", {"recipe_id": "r", "target_batch_size_l": 2}
     )
-    assert result.isError and "batchSize" in result.content[0].text
+    assert result.is_error and "batchSize" in result.content[0].text
     assert (await call(session, "estimate_recipe_cost", recipe_id="r"))[
         "total_cost"
     ] is None
@@ -335,7 +333,7 @@ async def test_no_inventory_read_for_bad_addition(session, respx_mock, index):
         "suggest_ingredient_substitutions",
         {"recipe_id": "r", "category": "hops", "ingredient_index": index},
     )
-    assert result.isError and len(respx_mock.calls) == 1
+    assert result.is_error and len(respx_mock.calls) == 1
 
 
 def batch(router, rows, **reference):
@@ -473,8 +471,8 @@ async def test_failed_inventory_read_never_yields_estimate(session, respx_mock):
         "estimate_recipe_cost", {"recipe_id": "r", "price_source": "inventory"}
     )
     assert (
-        result.isError
-        and result.structuredContent is None
+        result.is_error
+        and result.structured_content is None
         and "403" in result.content[0].text
     )
 
@@ -501,7 +499,7 @@ async def test_failed_inventory_read_never_yields_estimate(session, respx_mock):
 )
 async def test_invalid_args_before_http(session, respx_mock, tool, args):
     result = await session.call_tool(tool, args)
-    assert result.isError and not respx_mock.calls
+    assert result.is_error and not respx_mock.calls
 
 
 async def test_anonymous_stream_cannot_confirm_stability(session, respx_mock):
@@ -640,11 +638,11 @@ async def test_blank_device_ids_cannot_establish_stability(session, respx_mock):
 async def test_sensor_boolean_is_not_a_measurement(session, respx_mock):
     batch(respx_mock, [reading(1, True)])
     result = await session.call_tool("analyze_fermentation", {"batch_id":"b"})
-    assert result.isError and "sg" in result.content[0].text
+    assert result.is_error and "sg" in result.content[0].text
 
 
 @pytest.mark.parametrize("reference", [{"estimatedFg": True}, {"recipe": {"fg": True}}, {"measuredOg": False}])
 async def test_boolean_reference_never_becomes_a_gravity(session, respx_mock, reference):
     batch(respx_mock, [reading(1, 1.01)], **reference)
     result = await session.call_tool("analyze_fermentation", {"batch_id": "b"})
-    assert result.isError and "Invalid data" in result.content[0].text
+    assert result.is_error and "Invalid data" in result.content[0].text

@@ -2,8 +2,7 @@
 
 from typing import Annotated
 
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.prompts.base import Message
+from mcp.server.mcpserver import MCPServer, Message
 from pydantic import Field
 
 from .queries import ResourceId
@@ -21,7 +20,7 @@ def _guide(task: str) -> list[Message]:
     return [Message(GUIDANCE, role="assistant"), Message(task, role="user")]
 
 
-def register_prompts(mcp: FastMCP) -> None:
+def register_prompts(mcp: MCPServer) -> None:
     @mcp.prompt()
     def recommend_next_brew() -> list[Message]:
         """Rank up to three saved recipes using stock, shortages and best-before dates."""

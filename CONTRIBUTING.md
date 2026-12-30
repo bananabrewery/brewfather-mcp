@@ -38,7 +38,7 @@ The [configuration](.gitleaks.toml) extends the default rules with checks for Br
 
 ## Verification
 
-Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.
+Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. The suite exercises the SDK’s automatic negotiation and legacy initialization over stdio and in memory. It checks all three permission modes, wire field names, structured results and deletion confirmation isolation. See [SDK and session lifetime](docs/architecture.md#sdk-and-session-lifetime) before changing transports.
 
 ```bash
 uv sync --locked

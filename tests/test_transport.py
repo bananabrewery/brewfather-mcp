@@ -22,7 +22,7 @@ import asyncio
 import json
 from brewfather_mcp.server import mcp
 async def check():
-    tools = {tool.name: tool.inputSchema for tool in await mcp.list_tools()}
+    tools = {tool.name: tool.input_schema for tool in await mcp.list_tools()}
     prompts = [prompt.name for prompt in await mcp.list_prompts()]
     print(json.dumps([tools, prompts]))
 asyncio.run(check())

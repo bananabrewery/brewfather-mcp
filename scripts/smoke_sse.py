@@ -17,14 +17,14 @@ async def check():
             await session.initialize()
             tools = (await session.list_tools()).tools
             assert len(tools) == 31
-            structured = [tool for tool in tools if tool.outputSchema]
+            structured = [tool for tool in tools if tool.output_schema]
             assert len(structured) == 13
-            assert all(tool.annotations.readOnlyHint for tool in structured)
+            assert all(tool.annotations.read_only_hint for tool in structured)
             assert len((await session.list_prompts()).prompts) == 5
             prompt = await session.get_prompt("plan_brew_day", {"recipe_id": "test"})
             assert "check_recipe_inventory" in prompt.messages[-1].content.text
             result = await session.call_tool("list_inventory_categories", {})
-            assert not result.isError and "Fermentables" in result.content[0].text
+            assert not result.is_error and "Fermentables" in result.content[0].text
             print("SSE initialization, tool discovery and local tool call passed.")
 
 

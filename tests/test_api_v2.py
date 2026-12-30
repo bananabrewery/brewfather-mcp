@@ -22,7 +22,6 @@ from brewfather_mcp.types.inventory import InventoryCategory
 def client(monkeypatch):
     client = BrewfatherClient()
     monkeypatch.setattr(server, "brewfather_client", client)
-    monkeypatch.setattr(server.mcp, "get_context", lambda: AsyncMock())
     return client
 
 
@@ -107,7 +106,7 @@ async def test_summary_calls(client, respx_mock, size, expected):
 
     for category in ("fermentables", "hops", "yeasts", "miscs"):
         respx_mock.get(f"{BASE_URL}/inventory/{category}").mock(side_effect=page)
-    text = await server.inventory_summary()
+    text = await server.inventory_summary(AsyncMock())
     assert len(respx_mock.calls) == expected
     assert text.count(f"Name: Ingredient {size - 1}\n") == 4
     assert "2.0 ml" in text and "2023-" in text
@@ -119,7 +118,7 @@ async def test_summary_partial_failure(client, respx_mock):
     for category in ("fermentables", "yeasts", "miscs"):
         respx_mock.get(f"{BASE_URL}/inventory/{category}").respond(200, json=[])
     respx_mock.get(f"{BASE_URL}/inventory/hops").respond(503)
-    text = await server.inventory_summary()
+    text = await server.inventory_summary(AsyncMock())
     assert "Hops: unavailable (HTTP 503)" in text
     assert text.count("No positive stock") == 3
 
@@ -188,7 +187,7 @@ async def test_summary_separates_invalid_records_and_unreachable_categories(
         side_effect=httpx.ReadTimeout("private timeout")
     )
     respx_mock.get(f"{base}/miscs").respond(200, json=[])
-    text = await server.inventory_summary()
+    text = await server.inventory_summary(AsyncMock())
     assert "Name: Malt" in text and "2.0 kg" in text
     assert "Hops: unavailable (invalid API response)" in text
     assert "Yeasts: unavailable (request failed)" in text

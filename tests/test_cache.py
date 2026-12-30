@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
 from brewfather_mcp import server
@@ -370,26 +370,24 @@ async def test_concurrent_reader_has_its_own_budget(client, respx_mock):
 
 
 async def test_summary_does_not_spend_quota_twice(client, respx_mock):
-    # Exercise the actual FastMCP session and the transport context it owns.
-    from mcp.shared.memory import create_connected_server_and_client_session
+    # Exercise the actual MCPServer session and the transport context it owns.
+    from mcp.client import Client
 
     route = respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").respond(
         200, json=[]
     )
     client.transport.request_budget = 4
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as session:
+    async with Client(server.mcp) as session:
         for _ in range(2):
             result = await session.call_tool("inventory_summary", {})
             assert (
-                not result.isError
+                not result.is_error
                 and result.content[0].text.count("No positive stock") == 4
             )
         assert route.call_count == 4
         client.transport.request_budget = 3
         result = await session.call_tool("inventory_summary", {"limit": 1})
-        assert result.isError and "budget" in result.content[0].text
+        assert result.is_error and "budget" in result.content[0].text
         assert route.call_count == 7
 
 

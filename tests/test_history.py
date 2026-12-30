@@ -5,8 +5,8 @@ import json
 
 import httpx
 import pytest
-from mcp.shared.exceptions import McpError
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp.client import Client
+from mcp.shared.exceptions import MCPError
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -27,9 +27,7 @@ def anyio_backend():
 async def session(monkeypatch, respx_mock):
     monkeypatch.setenv("BREWFATHER_MCP_MODE", "readonly")
     monkeypatch.setattr(server, "brewfather_client", BrewfatherClient())
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as conn:
+    async with Client(server.mcp) as conn:
         yield conn
     assert all(call.request.method == "GET" for call in respx_mock.calls)
 
@@ -40,9 +38,9 @@ def batch(key, **data):
 
 async def call(session, tool=HISTORY, **params):
     result = await session.call_tool(tool, params)
-    assert not result.isError, result.content
-    assert result.structuredContent == json.loads(result.content[0].text)
-    return result.structuredContent
+    assert not result.is_error, result.content
+    assert result.structured_content == json.loads(result.content[0].text)
+    return result.structured_content
 
 
 async def test_history_denominators_and_separate_periods(session, respx_mock):
@@ -250,7 +248,7 @@ async def test_history_budget_failure_is_not_cached(session, respx_mock):
     transport = server.brewfather_client.transport
     transport.request_budget = 1
     failed = await session.call_tool(HISTORY, {})
-    assert failed.isError and "budget" in failed.content[0].text
+    assert failed.is_error and "budget" in failed.content[0].text
     transport.request_budget = 2
     result = await call(session)
     assert result["overall"]["measured_volume_l"] == 1000
@@ -280,7 +278,7 @@ async def test_history_budget_failure_is_not_cached(session, respx_mock):
     ],
 )
 async def test_history_invalid_arguments_before_http(session, respx_mock, tool, args):
-    assert (await session.call_tool(tool, args)).isError
+    assert (await session.call_tool(tool, args)).is_error
     assert not respx_mock.calls
 
 
@@ -343,7 +341,7 @@ async def test_prompt_discovery_and_rendering(session, respx_mock, documented_ca
     ],
 )
 async def test_prompts_validate_arguments(session, respx_mock, name, args):
-    with pytest.raises(McpError):
+    with pytest.raises(MCPError):
         await session.get_prompt(name, args)
     assert not respx_mock.calls
 
@@ -364,4 +362,4 @@ async def test_comparison_cancels_pending_read_on_failure(session, monkeypatch):
 
     monkeypatch.setattr(server.brewfather_client, "get_history_batch", fetch)
     result = await session.call_tool("compare_batches", {"batch_id": "bad", "other_batch_id": "slow"})
-    assert result.isError and finished.is_set()
+    assert result.is_error and finished.is_set()
