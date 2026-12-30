@@ -8,6 +8,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Major MCP upgrades require a coordinated SDK migration.
+    ignore:
+      - dependency-name: mcp
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
