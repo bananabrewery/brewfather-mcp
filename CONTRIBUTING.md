@@ -25,6 +25,17 @@ Automated tests use dummy credentials and disable `.env` loading. You only need 
 
 Add a regression test for each fix. Exercise valid and rejected inputs, missing values and permission failures. For writes, verify the exact HTTP payload and check that invalid calls send no requests. Use mocked HTTP. On MCP SDK upgrades, check the tool manager integration and argument handling before and after SDK conversion.
 
+## Checking for secrets
+
+Install [Gitleaks](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) and run these checks from the repository root. The first checks staged changes before committing. The second matches CI and includes earlier commits, even if a later commit removed the secret.
+
+```bash
+gitleaks git --pre-commit --staged --config .gitleaks.toml --redact=100 --ignore-gitleaks-allow .
+gitleaks git --config .gitleaks.toml --redact=100 --ignore-gitleaks-allow --log-opts="--full-history -m HEAD" .
+```
+
+The [configuration](.gitleaks.toml) extends the default rules with checks for Brewfather API keys and user IDs. CI scans the history of the checked-out revision on pushes to `main`, pull requests targeting `main`, weekly runs and manual runs. Findings fail the Gitleaks job. The job runs after a push, so a direct push can expose a secret before CI reports it. If that happens, revoke or rotate the credential immediately and contact the maintainers privately. Keep sensitive values out of issues, logs and pull requests.
+
 ## Verification
 
 Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.

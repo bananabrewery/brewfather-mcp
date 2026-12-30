@@ -1,0 +1,14 @@
+title = "Brewfather MCP"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "brewfather-credentials"
+description = "Brewfather API key or user ID assigned a literal value"
+regex = '''(?i)\bBREWFATHER_API_(?:KEY|USER_ID)\b["']?\]?[ \t]*[:=][ \t]*["']?([a-z0-9._+/=-]{12,})'''
+secretGroup = 1
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^your-api-(?:key|user-id)$''']
