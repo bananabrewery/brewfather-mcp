@@ -76,3 +76,18 @@ Each captured GET response gets its own file under `debug/`, including separate 
 - If the tool catalog changes, update the reference examples, [mode counts](README.md#mcp-permissions) and [SSE smoke test](scripts/smoke_sse.py). Keep examples safe to validate without calling Brewfather.
 - Before a release, check the version in `pyproject.toml`, the lockfile and the changelog. Verify hosted CI on the intended revision and review open issues, pull requests and dependency alerts.
 - For manual validation, compare a saved recipe and stock quantities with the app, check optional prices and dates, and inspect a known sensor stream. Reconnect clients after deployment and [check the connection](README.md#check-the-connection). Keep production smoke tests read-only.
+
+### Publishing a stable version
+
+The [Release workflow](.github/workflows/release.yml) runs for stable version tags, published releases and manual runs. Publish from a tested commit on `main`. Check that `pyproject.toml`, `uv.lock` and the changelog agree. After the commit is pushed and CI passes, create and push its annotated tag. Replace the example version with the one being released.
+
+```bash
+git tag -a v1.2.3 -m "Brewfather MCP v1.2.3"
+git push origin refs/tags/v1.2.3
+```
+
+The workflow checks the tagged sources, builds the Python wheel and source distribution, and runs an isolated SSE smoke test on native AMD64 and ARM64 runners. It publishes the tested digests to GHCR using the job's temporary GitHub token. The full image version is pinned. Rolling tags follow the highest stable Git version in each minor series, major series and overall. Pre-release tags are unsupported.
+
+GitHub releases include both Python packages, `SHA256SUMS`, a standalone `docker-compose.yaml` and `env.example` (the tagged `.env.example`). The standalone Compose file uses GHCR. The repository copy continues to build locally. For the first publication, verify the package's [visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and test an anonymous pull.
+
+To complete a partial release, run **Actions → Release → Run workflow** on `main` with the existing tag. The workflow preserves uploaded files and checks published Python checksums. When the original checksum file covers only the Python packages, `SHA256SUMS.docker` covers the two additional files. Verify downloaded files in their original names with `sha256sum -c SHA256SUMS` and, if present, `sha256sum -c SHA256SUMS.docker` before copying `env.example` to `.env`.

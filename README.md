@@ -42,7 +42,19 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 > [!WARNING]
 > **Use this MCP server at your own risk.** An AI assistant can change or delete real Brewfather data if you grant it access. Start with [`readonly`](#mcp-permissions), back up your data before enabling writes and review each proposed change. See the [disclaimer](#disclaimer).
 
-You need a Brewfather account with API access and an MCP client. For a fresh install, clone this repository in a macOS or Linux terminal. Run the remaining commands from its root.
+You need a Brewfather account with API access and an MCP client. Choose one of the following setups and run the remaining commands in the directory you create.
+
+**Docker Compose with the prebuilt image** requires Docker with Compose v2. Download the two setup files from the [release](https://github.com/bananabrewery/brewfather-mcp/releases/latest) in a new directory. The Compose file pins the matching image version.
+
+```bash
+mkdir brewfather-mcp-docker && cd brewfather-mcp-docker &&
+  curl -fsSL https://github.com/bananabrewery/brewfather-mcp/releases/latest/download/docker-compose.yaml -o docker-compose.yaml &&
+  curl -fsSL https://github.com/bananabrewery/brewfather-mcp/releases/latest/download/env.example -o .env.example
+```
+
+Continue with [credentials](#configure-brewfather), then [start Compose](#docker-compose). If downloading manually, save `env.example` as `.env.example`.
+
+**For local Python, stdio or building from source**, clone the repository.
 
 ```bash
 git clone https://github.com/bananabrewery/brewfather-mcp.git
@@ -62,7 +74,7 @@ cd brewfather-mcp
 Complete these steps once for local HTTP, Docker Compose or stdio.
 
 1. Follow Brewfather’s [Create API Keys guide](https://docs.brewfather.app/api#create-api-keys) to get your User ID and API Key. Choose read-only permissions if you only plan to query data.
-2. From the repository root, copy [`.env.example`](.env.example) to `.env`. The `-n` flag preserves an existing `.env`.
+2. In your setup directory, copy [`.env.example`](.env.example) to `.env`. The `-n` flag preserves an existing `.env`.
 
    ```bash
    cp -n .env.example .env
@@ -122,7 +134,17 @@ Disconnect the client and press **Ctrl+C** to stop. The runner listens on loopba
 
 ### Docker Compose
 
-Start Docker Desktop or the Docker daemon. You only need Docker, Compose and the configured `.env` file for this mode.
+Start Docker Desktop or the Docker daemon. With the [release files](#quick-start) and your configured `.env`, pull the image for your platform and start the service.
+
+```bash
+docker compose pull
+docker compose up -d
+docker compose ps
+```
+
+The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. For example, `ghcr.io/bananabrewery/brewfather-mcp:1.0.0` pins a release. Tags `1.0`, `1` and `latest` follow newer stable releases in that series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
+
+**Building from a clone** uses the repository's `docker-compose.yaml` and `Dockerfile`. Use these commands for local development.
 
 ```bash
 docker compose up -d --build
@@ -137,7 +159,7 @@ Choose **SSE** in your MCP client and enter `http://127.0.0.1:8765/sse`. Compose
 | Stop and keep the container | `docker compose stop` |
 | Start the stopped container | `docker compose start` |
 | Apply changes to `.env` | `docker compose up -d --force-recreate` |
-| Rebuild after code or dependency changes | `docker compose up -d --build` |
+| Rebuild after source changes (clone only) | `docker compose up -d --build` |
 | Stop and remove the container and Compose network | `docker compose down` |
 
 ### Check the connection
