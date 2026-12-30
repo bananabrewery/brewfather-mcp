@@ -5,8 +5,8 @@ build-backend = "uv_build"
 
 [project]
 name = "brewfather_mcp"
-version = "0.0.2"
-description = "Experimental MCP server that connects to Brewfather API"
+version = "1.0.0"
+description = "MCP server for Brewfather recipes, inventory planning, batch tracking and fermentation analysis"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

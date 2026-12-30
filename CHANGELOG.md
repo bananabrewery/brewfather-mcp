@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-30)
 
-Banana Brewery’s first public release will include 52 MCP tools and five prompts. The default `readwrite` mode exposes 46 tools. [Choose a mode](README.md#mcp-permissions) before connecting your client.
+Banana Brewery’s first public release includes 52 MCP tools and five prompts. The default `readwrite` mode exposes 46 tools. [Choose a mode](README.md#mcp-permissions) before connecting your client.
 
 **Migration notes.** Existing clients can keep the original tool names and credential variables. Reconnect after switching servers. Review automations that send `null` to `update_batch`, replace ingredient lists or parse formatted text. Use [field selection](docs/tools.md#filtering-and-pagination) for machine-readable records.
 
