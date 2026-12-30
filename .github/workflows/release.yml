@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag (vX.Y.Z)
+        required: true
+        type: string
+
+# Serialize promotions so two releases cannot race to update rolling tags.
+concurrency:
+  group: publish-stable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+  IMAGE: ghcr.io/bananabrewery/brewfather-mcp
+
+jobs:
+  verify:
+    if: github.repository == 'bananabrewery/brewfather-mcp' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Require a stable tag matching a version on main
+        run: |
+          sha=$(python3 scripts/release.py validate "$TAG")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          git worktree add --detach source "$sha"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: Test the exact tagged sources
+        working-directory: source
+        run: |
+          uv sync --locked
+          uv run --locked pytest -q -W error --cov=src --cov-branch --cov-fail-under=100
+          uv build
+          uv audit --locked
+
+  image:
+    needs: verify
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    outputs:
+      amd64: ${{ steps.image.outputs.amd64 }}
+      arm64: ${{ steps.image.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Sign in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - id: image
+        name: Build and test the native image by digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          version=${TAG#v}
+          if docker buildx imagetools inspect --raw "$IMAGE:$version" > index.json; then
+            digest=$(jq -er --arg arch "$ARCH" '.manifests[] | select(.platform.architecture == $arch and .platform.os == "linux") | .digest' index.json)
+          else
+            docker buildx create --driver docker-container --use
+            docker buildx build --platform "linux/$ARCH" --provenance=false \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$SHA" \
+              --label "org.opencontainers.image.version=$version" \
+              --label "org.opencontainers.image.licenses=Apache-2.0" \
+              --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file metadata.json .
+            digest=$(jq -er '."containerimage.digest"' metadata.json)
+          fi
+          docker pull "$IMAGE@$digest"
+          test "$(docker image inspect "$IMAGE@$digest" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$SHA"
+          docker run --rm --network none -i "$IMAGE@$digest" python - < scripts/smoke_sse.py
+          echo "$ARCH=$digest" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [verify, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: Prepare release files and validate standalone Compose
+        env:
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          test "$(python3 scripts/release.py validate "$TAG")" = "$SHA"
+          git worktree add --detach source "$SHA"
+          (cd source && uv build --out-dir ../dist)
+          python3 scripts/release.py assets "$TAG" --image "$IMAGE"
+          cp dist/env.example dist/.env
+          docker compose -f dist/docker-compose.yaml config --quiet
+          test "$(docker compose -f dist/docker-compose.yaml config --images)" = "$IMAGE:${TAG#v}"
+      - name: Publish the tested image index and rolling aliases
+        env:
+          AMD64: ${{ needs.image.outputs.amd64 }}
+          ARM64: ${{ needs.image.outputs.arm64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -n "$AMD64" && test -n "$ARM64"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          version=${TAG#v}
+          aliases=$(python3 scripts/release.py aliases "$TAG")
+          tags=(--tag "$IMAGE:$version")
+          for alias in $aliases; do tags+=(--tag "$IMAGE:$alias"); done
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools inspect --raw "$IMAGE:$version" | jq -e \
+            --arg amd "$AMD64" --arg arm "$ARM64" \
+            '([.manifests[].digest] | sort) == ([$amd, $arm] | sort)'
+      - name: Publish packages, Compose, environment template and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh "$TAG"
