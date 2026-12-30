@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-30)
 
 ### MCP 2.x migration
 
-The planned **1.1.0** release moves the Python SDK from 1.30.0 to 2.4.1. The current public release is **1.0.1**. The project version stays at 1.0.1 until release preparation. Brewfather REST API v2, the API key scopes and the three local modes are unchanged.
+Version **1.1.0** upgrades the MCP Python SDK from 1.30.0 to 2.4.1. Brewfather REST API v2, the API key scopes and the three local modes are unchanged.
 
 | What to check | Expected behavior |
 | --- | --- |
@@ -14,19 +14,15 @@ The planned **1.1.0** release moves the Python SDK from 1.30.0 to 2.4.1. The cur
 | Input validation | Send integer limits, JSON booleans and calendar dates as `YYYY-MM-DD`. Stock quantities accept finite numbers and decimal strings. Remove digit separators and unit suffixes. |
 | Deletion | Every new connection requires its own preview. Restarting, reconnecting or switching versions invalidates pending confirmations. |
 
-#### Try the preview alongside the stable server
+#### Upgrade from 1.0.x or roll back
 
-Use an empty directory and a separate loopback port. This example uses dummy credentials and can exercise the local catalog without accessing Brewfather.
+Keep your existing `.env` and client settings. No Brewfather data migration is required.
 
-```bash
-git clone --branch feature/mcp-v2 https://github.com/bananabrewery/brewfather-mcp.git brewfather-mcp-preview
-cd brewfather-mcp-preview
-uv sync --locked
-PYTHON_DOTENV_DISABLED=1 BREWFATHER_API_USER_ID=test BREWFATHER_API_KEY=test \
-  BREWFATHER_MCP_MODE=readonly uv run --locked python src/http_runner.py --port 8766
-```
+- **Prebuilt Docker image.** Replace the standalone Compose file with [docker-compose.yaml for 1.1.0](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.1.0/docker-compose.yaml). Run `docker compose pull` and `docker compose up -d` in the same directory.
+- **Source checkout.** In a clean checkout, run `git fetch --tags origin` and `git switch --detach v1.1.0`. For Python, run `uv sync --locked` and restart the server. For a local Docker build, run `docker compose up -d --build`.
+- **Rollback.** Repeat the steps for your installation with the [1.0.1 Compose file](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.0.1/docker-compose.yaml) or Git tag `v1.0.1`.
 
-Connect an SSE client to `http://127.0.0.1:8766/sse`. Run `list_inventory_categories` and render `plan_brew_day` with `{"recipe_id":"test"}`. Both work locally. For actual reads, stop the preview, [configure a read-only key](README.md#configure-brewfather) in its own `.env` and restart with `BREWFATHER_MCP_MODE=readonly uv run --locked python src/http_runner.py --port 8766`. To roll back, stop the preview and reconnect to your original client entry. No Brewfather data migration is required.
+Reconnect your MCP client and [check the connection](README.md#check-the-connection). Run `list_inventory_categories` to test the server locally before querying your account.
 
 #### Fixes and performance
 

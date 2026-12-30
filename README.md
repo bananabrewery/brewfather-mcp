@@ -66,7 +66,7 @@ git clone https://github.com/bananabrewery/brewfather-mcp.git
 cd brewfather-mcp
 ```
 
-**Testing the MCP 2.x preview?** The default clone and prebuilt image still use the stable release line. Follow the [preview and rollback guide](CHANGELOG.md#mcp-2x-migration) to try the migration on a separate port. Existing `.env` files, stdio commands and SSE addresses remain valid. For HTTP, select **SSE** with `/sse`. [Streamable HTTP](docs/architecture.md#sdk-and-session-lifetime) is not enabled.
+**Upgrading from 1.0.x?** Version 1.1.0 uses the MCP Python SDK 2.4.1. Keep your `.env`, stdio command and SSE address. Follow the [upgrade and rollback guide](CHANGELOG.md#mcp-2x-migration) for your installation, then reconnect your client. For HTTP, select **SSE** with `/sse`. [Streamable HTTP](docs/architecture.md#sdk-and-session-lifetime) remains disabled.
 
 **Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its SSE address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
@@ -149,7 +149,7 @@ docker compose up -d
 docker compose ps
 ```
 
-The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. For example, `ghcr.io/bananabrewery/brewfather-mcp:1.0.0` pins a release. Tags `1.0`, `1` and `latest` follow newer stable releases in that series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
+The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. The tag `ghcr.io/bananabrewery/brewfather-mcp:1.1.0` pins this release. Tags `1.1`, `1` and `latest` follow newer stable releases in their respective series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
 
 **Building from a clone** uses the repository's `docker-compose.yaml` and `Dockerfile`. Use these commands for local development.
 
