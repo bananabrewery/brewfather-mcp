@@ -1,8 +1,8 @@
 # Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from pydantic import Field, RootModel
 
-from .base import VersionedModel
-from .inventory import InventoryItem
+from .base import Measurement, VersionedModel
+from .inventory import BatchStock, InventoryItem
 
 
 class FermentableBase(InventoryItem):
@@ -21,9 +21,9 @@ class FermentableBase(InventoryItem):
     }
 
 class FermentableDetail(FermentableBase, VersionedModel):
-    amount: float | None = None
+    amount: Measurement | None = None
     percentage: float | None = None
-    time: float | None = None
+    time: Measurement | None = None
     time_unit: str | None = Field(alias="timeUnit", default=None)
     time_is_days: bool | None = Field(alias="timeIsDays", default=None)
     use: str | None = None
@@ -56,7 +56,7 @@ class FermentableDetail(FermentableBase, VersionedModel):
     
     # Additional color representation sometimes present
     lovibond: float | None = None
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
+    cost_per_amount: Measurement | None = Field(alias="costPerAmount", default=None)
 
 
 class FermentableList(RootModel[list[FermentableBase]]):
@@ -65,7 +65,7 @@ class FermentableList(RootModel[list[FermentableBase]]):
 class RecipeFermentable(FermentableDetail):
     """Fermentable ingredient in a recipe context"""
     id: str | None = Field(alias="_id", default=None)
-    amount: float | None = None
+    amount: Measurement | None = None
     add_after_boil: bool = Field(alias="addAfterBoil", default=False)
     
     model_config = {
@@ -73,17 +73,9 @@ class RecipeFermentable(FermentableDetail):
     }
 
 
-class BatchFermentable(RecipeFermentable):
-    """Fermentable ingredient in a batch context with batch-specific tracking fields"""
+class BatchFermentable(RecipeFermentable, BatchStock):
+    """Ingredient addition with batch inventory tracking."""
 
-    # Batch-specific tracking fields (always present)
-    checked: bool = False
-    not_in_recipe: bool = Field(alias="notInRecipe", default=False)
-    removed_from_inventory: bool = Field(alias="removedFromInventory", default=False)
-    removed_amount: float = Field(alias="removedAmount", default=0.0)
-    total_cost: float = Field(alias="totalCost", default=0.0)
-    display_amount: float = Field(alias="displayAmount", default=0.0)
-    
     model_config = {
         "populate_by_name": True,
     }

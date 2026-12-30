@@ -15,6 +15,7 @@ from enum import StrEnum
 import httpx
 
 from .cache import ReadCache
+from .errors import AccessDenied, OperationFailed
 
 
 class AccessMode(StrEnum):
@@ -37,7 +38,7 @@ class AccessMode(StrEnum):
         return method in {"PATCH", "POST", "PUT"} and self != self.READONLY
 
 
-class RateLimitError(RuntimeError):
+class RateLimitError(OperationFailed):
     def __init__(self, seconds: float):
         self.retry_after = math.ceil(seconds)
         super().__init__(f"Brewfather rate limit reached. Retry in {self.retry_after} seconds.")
@@ -70,7 +71,7 @@ def _setting(name: str, default: int, minimum: int, maximum: int) -> int:
     raise ValueError(f"{name} must be an integer between {minimum} and {maximum}")
 
 
-class RequestBudgetError(RuntimeError):
+class RequestBudgetError(OperationFailed):
     """One tool exhausted its own allowance, independently of the hourly limit."""
 
 
@@ -144,7 +145,7 @@ class BrewfatherTransport:
 
     def require(self, method: str) -> None:
         if not self.mode.allows(method):
-            raise PermissionError(f"{method} is disabled in {self.mode} mode")
+            raise AccessDenied(f"{method} is disabled in {self.mode} mode")
 
     async def request(self, method: str, url: str, **kwargs) -> httpx.Response:
         self.require(method)
@@ -167,7 +168,11 @@ class BrewfatherTransport:
                 if response.status_code != 429:
                     return response.raise_for_status()
                 delay = retry_delay(response.headers.get("Retry-After"))
-                self._blocked_until = max(self._blocked_until, time.monotonic() + delay)
+                # Another in-flight request may already have set a longer
+                # cooldown. Report and honor the same deadline on every path.
+                now = time.monotonic()
+                self._blocked_until = max(self._blocked_until, now + delay)
+                delay = self._blocked_until - now
                 if not can_retry or delay > self.MAX_RETRY_WAIT:
                     raise RateLimitError(delay)
                 can_retry = False

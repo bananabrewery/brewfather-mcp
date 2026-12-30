@@ -3,8 +3,8 @@ from typing import List
 
 from pydantic import BaseModel, Field, RootModel
 
-from .base import ReadEnum, VersionedModel
-from .inventory import InventoryDate, InventoryItem
+from .base import Measurement, ReadEnum, VersionedModel
+from .inventory import BatchStock, InventoryDate, InventoryItem
 
 
 class HopUse(ReadEnum):
@@ -24,7 +24,7 @@ class HopBase(BaseModel):
     origin: str | None = None
     year: int | None = None
     type: str | None = None  # Form type like "Pellet"
-    alpha: float | None = None  # Alpha acid percentage
+    alpha: Measurement | None = None  # Alpha acid percentage
 
     model_config = {
         "populate_by_name": True,
@@ -48,7 +48,7 @@ class HopDetail(Hop, VersionedModel):
     """
     # Chemical composition (oil analysis)
     aroma: dict | None = None
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
+    cost_per_amount: Measurement | None = Field(alias="costPerAmount", default=None)
     geraniol: float | None = None
     linalool: float | None = None
     time_unit: str | None = Field(alias="timeUnit", default=None)
@@ -78,9 +78,9 @@ class HopDetail(Hop, VersionedModel):
     hidden: bool = False
     
     # Brewing parameters (when used in recipes)
-    amount: float | None = None
-    time: float | None = None
-    temp: float | None = None
+    amount: Measurement | None = None
+    time: Measurement | None = None
+    temp: Measurement | None = None
     ibu: float = 0
 
     model_config = {
@@ -90,14 +90,14 @@ class HopDetail(Hop, VersionedModel):
 
 class RecipeHop(HopBase):
     """Hop addition in a recipe context"""
-    amount: float | None = None
-    time: float | None = None
+    amount: Measurement | None = None
+    time: Measurement | None = None
     use: HopUse | None = None
     ibu: float = 0
     
     # Common recipe fields
     beta: float | None = None
-    temp: float | None = None
+    temp: Measurement | None = None
     
     # Dry hop specific fields
     actual_time: int | None = Field(alias="actualTime", default=None)
@@ -126,7 +126,7 @@ class RecipeHop(HopBase):
     manufacturing_date: InventoryDate = Field(alias="manufacturingDate", default=None)
     
     # Optional inventory link
-    inventory: float | None = None
+    inventory: Measurement | None = None
     hidden: bool = False
     
     # ID may be null for custom recipe entries
@@ -137,17 +137,8 @@ class RecipeHop(HopBase):
     }
 
 
-class BatchHop(RecipeHop):
-    """Hop addition in a batch context with batch-specific tracking fields"""
-    
-    # Batch-specific tracking fields (always present)
-    display_amount: float = Field(alias="displayAmount", default=0.0)
-    total_cost: float = Field(alias="totalCost", default=0.0)
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
-    not_in_recipe: bool = Field(alias="notInRecipe", default=False)
-    removed_from_inventory: bool = Field(alias="removedFromInventory", default=False)
-    removed_amount: float = Field(alias="removedAmount", default=0.0)
-    checked: bool = False
+class BatchHop(RecipeHop, BatchStock):
+    """Ingredient addition with batch inventory tracking."""
 
     model_config = {
         "populate_by_name": True,

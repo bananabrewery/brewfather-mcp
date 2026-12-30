@@ -38,7 +38,7 @@ The [configuration](.gitleaks.toml) extends the default rules with checks for Br
 
 ## Verification
 
-Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. They include an actual stdio subprocess, in-memory MCP sessions, and a regression suite for the three permission modes.
+Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. The suite exercises the SDK’s automatic negotiation and legacy initialization over stdio and in memory. It checks all three permission modes, wire field names, structured results and deletion confirmation isolation. See [SDK and session lifetime](docs/architecture.md#sdk-and-session-lifetime) before changing transports.
 
 ```bash
 uv sync --locked
@@ -60,6 +60,8 @@ docker run --rm --network none -i brewfather-mcp:ci python - < scripts/smoke_sse
 
 The [CI workflow](.github/workflows/python-app.yml) also runs `bash -n scripts/analyze_ingredient_attributes.sh` and `docker compose config --quiet`. Compose needs a local `.env` file. Use `cp -n .env.example .env` to create one without replacing an existing configuration. The [performance guide](docs/performance.md) explains the benchmark output.
 
+On macOS, if Python skips a hidden `.pth` file, run `uv sync --locked --no-editable` and use `uv run --locked --no-editable brewfather-mcp --help` to verify the installed command. Repeat the sync after editing the source. The [uv cache keys](https://docs.astral.sh/uv/concepts/cache/#dynamic-metadata) include the Python package, project metadata and files embedded in the wheel.
+
 ## Local response capture
 
 To capture API responses locally, append `--debug` to the [stdio command](README.md#stdio-with-a-desktop-client) or start the local HTTP server with debug enabled.
@@ -79,7 +81,7 @@ Each captured GET response gets its own file under `debug/`, including separate 
 
 ### Publishing a stable version
 
-The [Release workflow](.github/workflows/release.yml) runs for stable version tags, published releases and manual runs. Publish from a tested commit on `main`. Check that `pyproject.toml`, `uv.lock` and the changelog agree. After the commit is pushed and CI passes, create and push its annotated tag. Replace the example version with the one being released.
+The [Release workflow](.github/workflows/release.yml) runs for stable version tags, published releases and manual runs. Publish from a tested commit on `main`. Move the unreleased notes into the versioned changelog, remove preview-only branch instructions and check that `pyproject.toml`, `uv.lock` and the changelog agree. After the commit is pushed and CI passes, create and push its annotated tag. Replace the example version with the one being released.
 
 ```bash
 git tag -a v1.2.3 -m "Brewfather MCP v1.2.3"

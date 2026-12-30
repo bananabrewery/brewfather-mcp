@@ -347,13 +347,8 @@ class TestBrewfatherMCP:
 
     @pytest.mark.asyncio
     async def test_inventory_summary(self, mock_brewfather_client, mock_mcp_context):
-        with (
-            patch("brewfather_mcp.server.brewfather_client", mock_brewfather_client),
-            patch(
-                "brewfather_mcp.server.mcp.get_context", return_value=mock_mcp_context
-            ),
-        ):
-            result = await inventory_summary()
+        with patch("brewfather_mcp.server.brewfather_client", mock_brewfather_client):
+            result = await inventory_summary(mock_mcp_context)
             assert "Fermentables:" in result
             assert "Hops:" in result
             assert "Yeasts:" in result

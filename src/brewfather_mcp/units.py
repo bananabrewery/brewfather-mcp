@@ -52,11 +52,13 @@ def convert_amount(
     """Convert without rounding for display. Signed inventory balances are valid."""
     if isinstance(amount, bool) or not isinstance(amount, (Decimal, float, int)):
         raise ValueError("Amount must be a finite number")
-    value = Decimal(str(amount))
+    value = amount if isinstance(amount, Decimal) else Decimal(str(amount))
     if not value.is_finite():
         raise ValueError("Amount must be a finite number")
     src, dst = ((u or "").strip().casefold() for u in (source, target))
-    if src == dst and src in _SAME_ONLY:
+    # A same-unit conversion must not round a Decimal to the current
+    # arithmetic precision. Unknown units still require review.
+    if src == dst and (src in _SAME_ONLY or src in _MASS or src in _VOLUME):
         return value
     for factors in (_MASS, _VOLUME):
         if src in factors and dst in factors:

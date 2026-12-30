@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+### MCP 2.x migration
+
+The planned **1.1.0** release moves the Python SDK from 1.30.0 to 2.4.1. The current public release is **1.0.1**. The project version stays at 1.0.1 until release preparation. Brewfather REST API v2, the API key scopes and the three local modes are unchanged.
+
+| What to check | Expected behavior |
+| --- | --- |
+| Connections | Existing stdio commands and HTTP/SSE addresses work. Select SSE at `/sse`. [Streamable HTTP remains disabled](docs/architecture.md#sdk-and-session-lifetime). |
+| Discovery | 31 tools in `readonly`, 46 in `readwrite`, 52 in `full`. Five prompts are available in every mode. All 31 read tools advertise `readOnlyHint`. |
+| Automation | The 13 structured tools retain their JSON and text outputs. Match tools and arguments by name because the SDK omits generated schema titles. The server reports the application version in `serverInfo.version`. |
+| Input validation | Send integer limits, JSON booleans and calendar dates as `YYYY-MM-DD`. Stock quantities accept finite numbers and decimal strings. Remove digit separators and unit suffixes. |
+| Deletion | Every new connection requires its own preview. Restarting, reconnecting or switching versions invalidates pending confirmations. |
+
+#### Try the preview alongside the stable server
+
+Use an empty directory and a separate loopback port. This example uses dummy credentials and can exercise the local catalog without accessing Brewfather.
+
+```bash
+git clone --branch feature/mcp-v2 https://github.com/bananabrewery/brewfather-mcp.git brewfather-mcp-preview
+cd brewfather-mcp-preview
+uv sync --locked
+PYTHON_DOTENV_DISABLED=1 BREWFATHER_API_USER_ID=test BREWFATHER_API_KEY=test \
+  BREWFATHER_MCP_MODE=readonly uv run --locked python src/http_runner.py --port 8766
+```
+
+Connect an SSE client to `http://127.0.0.1:8766/sse`. Run `list_inventory_categories` and render `plan_brew_day` with `{"recipe_id":"test"}`. Both work locally. For actual reads, stop the preview, [configure a read-only key](README.md#configure-brewfather) in its own `.env` and restart with `BREWFATHER_MCP_MODE=readonly uv run --locked python src/http_runner.py --port 8766`. To roll back, stop the preview and reconnect to your original client entry. No Brewfather data migration is required.
+
+#### Fixes and performance
+
+- Invalid prompt arguments return the MCP invalid-parameters error without logging rejected values. Tool errors preserve HTTP status, quota and validation information. Overlapping HTTP 429 responses honor the longest outstanding wait.
+- Direct SDK calls to `inventory_summary` work without a progress receiver. Batch ingredient models accept numeric and boolean tracking flags across all four categories.
+- The fermentation report detects a 3 °C jump at decimal boundaries. Large sensor histories use less temporary memory.
+- Planning, inventory pricing and substitutions reuse matching stock pages within the cache lifetime. See the [benchmark results](docs/performance.md#mcp-2x-review).
+- Packaging rejects duplicate credential assignments in the environment template. The Docker smoke test checks the reported version, read-only hints and SSE startup under emulation.
+- Non-editable uv installs now track changes to the package sources even when the version stays the same.
+
 ## 1.0.1 (2026-12-30)
 
 - Added direct links to both [Docker setup files](README.md#quick-start) and clarified how to save the environment template.

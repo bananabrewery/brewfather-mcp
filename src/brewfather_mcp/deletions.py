@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from httpx import HTTPStatusError
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 from pydantic import StrictBool
 
 from .api import BrewfatherClient, detail_url
+from .errors import AccessDenied, InvalidData, OperationFailed
 from .transport import AccessMode
 from .units import FERMENTABLE_UNIT, HOP_UNIT
 
@@ -35,7 +36,7 @@ class PendingDeletion:
 
     def check_expiry(self) -> None:
         if time.monotonic() >= self.expires_at:
-            raise ValueError("Deletion confirmation expired. Preview again.")
+            raise InvalidData("Deletion confirmation expired. Preview again.")
 
 
 def _snapshot_json(record: dict) -> str:
@@ -54,7 +55,7 @@ class DeletionSession:
         response = await self.transport.request("GET", url)
         record = response.json()
         if not isinstance(record, dict) or record.get("_id") != resource_id:
-            raise ValueError("Brewfather returned a different or missing ID. Deletion cancelled.")
+            raise InvalidData("Brewfather returned a different or missing ID. Deletion cancelled.")
         return record
 
     async def run(
@@ -73,7 +74,7 @@ class DeletionSession:
             number = self._preview_number
             record = await self._snapshot(url, resource_id)
             if number != self._preview_number:
-                raise ValueError("This preview was superseded by another request.")
+                raise InvalidData("This preview was superseded by another request.")
             token = secrets.token_urlsafe(24)
             self._pending = PendingDeletion(
                 url, token, time.monotonic() + CONFIRMATION_SECONDS, _snapshot_json(record)
@@ -100,10 +101,10 @@ class DeletionSession:
             }
 
         if confirm is not True or not confirmation_token:
-            raise ValueError("Confirmation requires confirm=true and the preview's confirmation_token.")
+            raise InvalidData("Confirmation requires confirm=true and the preview's confirmation_token.")
         pending = self._pending
         if not pending or pending.url != url or pending.token != confirmation_token:
-            raise ValueError("Invalid deletion confirmation for this session and resource. Preview again.")
+            raise InvalidData("Invalid deletion confirmation for this session and resource. Preview again.")
 
         # Consume before the first await so parallel requests and retries cannot reuse it.
         self._pending = None
@@ -111,23 +112,23 @@ class DeletionSession:
         pending.check_expiry()
         current = await self._snapshot(url, resource_id)
         if number != self._preview_number:
-            raise ValueError("Deletion superseded by a new preview during the recheck.")
+            raise InvalidData("Deletion superseded by a new preview during the recheck.")
         if _snapshot_json(current) != pending.snapshot:
-            raise ValueError("Resource changed since preview. Deletion cancelled. Preview again.")
+            raise InvalidData("Resource changed since preview. Deletion cancelled. Preview again.")
         pending.check_expiry()
         try:
             response = await self.transport.request("DELETE", url)
         except HTTPStatusError as exc:
             if exc.response.status_code == 403:
                 scope = resource.value.split("/")[0] + ".delete"
-                raise PermissionError(f"Brewfather refused deletion. Check the {scope} scope.") from exc
+                raise AccessDenied(f"Brewfather refused deletion. Check the {scope} scope.") from exc
             raise
         if response.status_code != 200 or response.text.strip() not in ("Deleted", '"Deleted"'):
-            raise RuntimeError("Unexpected deletion response. Check Brewfather before trying again.")
+            raise OperationFailed("Unexpected deletion response. Check Brewfather before trying again.")
         return {"status": "deleted", "resource": resource.name.lower(), "id": resource_id}
 
 
-def register_delete_tools(app: FastMCP, mode: AccessMode) -> None:
+def register_delete_tools(app: MCPServer, mode: AccessMode) -> None:
     if not mode.allows("DELETE"):
         return
 

@@ -1,5 +1,6 @@
 """Write schemas for Brewfather v2. Never serialize read models as PATCHes."""
 
+import re
 from typing import Annotated, Literal, TypedDict
 
 from pydantic import (
@@ -12,13 +13,21 @@ from pydantic import (
     with_config,
 )
 
+from .errors import InvalidData
+
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Percent = Annotated[float, Field(ge=0, le=100)]
 NonNegative = Annotated[float, Field(ge=0)]
 INGREDIENTS = frozenset({"fermentables", "hops", "yeasts", "miscs"})
 
 
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
 def _stock_input(value):
+    # Python accepts digit separators in numeric strings ("1_2" becomes 12).
+    if isinstance(value, str) and not _NUMBER.fullmatch(value.strip()):
+        raise ValueError("Expected a decimal stock quantity")
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError("Stock must be a finite number without units")
     return value
@@ -122,29 +131,29 @@ def recipe_update(changes: dict, append: dict, replace_ingredients: bool) -> tup
     patch = _recipe_changes.validate_python(writable_fields(changes, recipe=True))
     additions = _additions.validate_python(append)
     if not patch and not additions:
-        raise ValueError("No writable recipe fields supplied")
+        raise InvalidData("No writable recipe fields supplied")
     if INGREDIENTS.intersection(patch) and not replace_ingredients:
-        raise ValueError("Use append_ingredients to add items or replace_ingredients=true to replace lists")
+        raise InvalidData("Use append_ingredients to add items or replace_ingredients=true to replace lists")
     if additions.keys() & patch.keys():
-        raise ValueError("Cannot append and replace the same ingredient list")
+        raise InvalidData("Cannot append and replace the same ingredient list")
     for group in additions.values():
         if not group or any(not item.get("name") for item in group):
-            raise ValueError("Each appended list must contain named ingredients")
+            raise InvalidData("Each appended list must contain named ingredients")
     return patch, additions
 
 
 def inventory_payload(data: dict, *, create: bool) -> dict:
     fields = writable_fields(data, recipe=False)
     if not fields:
-        raise ValueError("No writable inventory fields supplied")
+        raise InvalidData("No writable inventory fields supplied")
     if "inventory_adjust" in fields and (create or "inventory" in fields):
-        raise ValueError("Use inventory_adjust only on updates and without inventory")
+        raise InvalidData("Use inventory_adjust only on updates and without inventory")
     return (_new_item if create else _item_changes).validate_python(fields)
 
 
 def stock_change(amount: float | None, adjustment: float | None) -> dict:
     if (amount is None) == (adjustment is None):
-        raise ValueError("Supply exactly one of inventory_amount or inventory_adjust")
+        raise InvalidData("Supply exactly one of inventory_amount or inventory_adjust")
     if amount is not None:
         return {"inventory": amount}
     return {"inventory_adjust": adjustment}

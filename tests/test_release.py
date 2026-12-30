@@ -41,6 +41,22 @@ def test_nonempty_credentials_stop_publication(tmp_path):
         release.assets(tmp_path, tmp_path, "image")
 
 
+@pytest.mark.parametrize("line", [
+    "  BREWFATHER_API_KEY=test",
+    "export BREWFATHER_API_KEY=test",
+    "BREWFATHER_API_KEY = test",
+    "'BREWFATHER_API_KEY'=test",
+    "BREWFATHER_API_KEY: test",
+    "# BREWFATHER_API_KEY=test",
+])
+def test_hidden_duplicate_stops_release(tmp_path, line):
+    template = (ROOT / ".env.example").read_text()
+    (tmp_path / ".env.example").write_text(f"{template}\n{line}\n")
+    with pytest.raises(ValueError, match="API_KEY"):
+        release.assets(tmp_path, tmp_path, "image")
+    assert not (tmp_path / "env.example").exists()
+
+
 def test_checksums_and_backfill(tmp_path):
     wheel = tmp_path / "example.whl"
     wheel.write_bytes(b"wheel")

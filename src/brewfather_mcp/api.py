@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 import httpx
 from pydantic import RootModel, TypeAdapter
 
+from .errors import InvalidData, OperationFailed
 from .ingredients import RecipeNeeds, StockItem
 from .queries import (
     API_PAGE_SIZE,
@@ -59,7 +60,7 @@ _RECIPE_INGREDIENTS = ",".join(InventoryCategory)
 
 def detail_url(endpoint: str, id: str) -> str:
     if not isinstance(id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", id):
-        raise ValueError("Invalid resource ID")
+        raise InvalidData("Invalid resource ID")
     return f"{BASE_URL}/{endpoint}/{id}"
 
 
@@ -119,7 +120,7 @@ class BrewfatherClient:
             # never be served again under a different record's key.
             returned = result.get("_id", item_id) if isinstance(result, dict) else getattr(result, "id", None)
             if returned != item_id:
-                raise ValueError("Detail response did not match the requested ID")
+                raise InvalidData("Detail response did not match the requested ID")
             return result
 
         if _debug_enabled():
@@ -139,15 +140,15 @@ class BrewfatherClient:
             new_id = result.get("id") or result.get("_id")
             if isinstance(new_id, str) and new_id.strip():
                 return new_id
-        raise ValueError("Unexpected creation response. Check Brewfather before retrying to avoid duplicates.")
+        raise InvalidData("Unexpected creation response. Check Brewfather before retrying to avoid duplicates.")
 
     async def _make_patch_request(self, url: str, data: dict) -> None:
         response = await self.transport.request("PATCH", url, json=data)
         message = response.text.strip()
         if message in ("Nothing to update", '"Nothing to update"'):
-            raise ValueError("Brewfather did not apply any changes")
+            raise InvalidData("Brewfather did not apply any changes")
         if response.status_code != 200 or message not in ("Updated", '"Updated"'):
-            raise RuntimeError("Unexpected update response. Check Brewfather before retrying.")
+            raise OperationFailed("Unexpected update response. Check Brewfather before retrying.")
 
     async def get_selected_detail(self, endpoint: str, item_id: str, include: Fields) -> dict:
         """A projection may omit fields required by the full detail models."""
@@ -222,7 +223,7 @@ class BrewfatherClient:
             for row in rows:
                 row_id = row.get("_id")
                 if not isinstance(row_id, str) or not row_id or row_id in seen:
-                    raise ValueError(f"Missing or repeated pagination ID for {endpoint}")
+                    raise InvalidData(f"Missing or repeated pagination ID for {endpoint}")
                 seen.add(row_id)
                 stock = row.get("inventory")
                 if params.inventory_zero and (isinstance(stock, bool) or stock != 0):
@@ -282,7 +283,7 @@ class BrewfatherClient:
     async def update_batch_detail(self, id: str, data: dict) -> None:
         payload = batch_patch.validate_python(data)
         if not payload:
-            raise ValueError("No update parameters provided")
+            raise InvalidData("No update parameters provided")
         url = detail_url("batches", id=id)
         await self._make_patch_request(url, payload)
 
@@ -300,7 +301,7 @@ class BrewfatherClient:
         url = detail_url("recipes", id=recipe_id)
         record = _record.validate_json(await self._make_request(url))
         if record.get("_id") != recipe_id:
-            raise ValueError("Recipe response did not match the requested ID")
+            raise InvalidData("Recipe response did not match the requested ID")
         return record
 
     async def create_recipe(self, recipe: dict, source_recipe_id: str | None = None) -> str:
@@ -326,7 +327,7 @@ class BrewfatherClient:
                     if existing is None:
                         existing = []
                     if not isinstance(existing, list):
-                        raise ValueError(f"Cannot safely append to {key}")
+                        raise InvalidData(f"Cannot safely append to {key}")
                     patch[key] = existing + items
             await self._make_patch_request(url, patch)
 

@@ -66,6 +66,8 @@ git clone https://github.com/bananabrewery/brewfather-mcp.git
 cd brewfather-mcp
 ```
 
+**Testing the MCP 2.x preview?** The default clone and prebuilt image still use the stable release line. Follow the [preview and rollback guide](CHANGELOG.md#mcp-2x-migration) to try the migration on a separate port. Existing `.env` files, stdio commands and SSE addresses remain valid. For HTTP, select **SSE** with `/sse`. [Streamable HTTP](docs/architecture.md#sdk-and-session-lifetime) is not enabled.
+
 **Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its SSE address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
 | Use case | Requirements | Client connection |

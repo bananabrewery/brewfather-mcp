@@ -5,14 +5,16 @@ import json
 import os
 import runpy
 import sys
+import tomllib
+from importlib import metadata
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from mcp.server.fastmcp.exceptions import ToolError
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import StdioServerParameters
+from mcp.client import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 import http_runner
 from brewfather_mcp import main, server
@@ -35,10 +37,21 @@ def test_http_entry_point(monkeypatch):
     assert run.call_args.kwargs["host"] == "127.0.0.1"
     assert run.call_args.kwargs["port"] == 8000
     assert not run.call_args.kwargs["access_log"]
-    assert server.mcp.settings.transport_security.enable_dns_rebinding_protection
     http_runner.run_http_server(port=9876, log_level="WARNING")
     assert run.call_args.kwargs["port"] == 9876
     assert run.call_args.kwargs["log_level"] == "warning"
+
+
+@pytest.mark.asyncio
+async def test_sse_keeps_loopback_checks_inside_docker(monkeypatch):
+    run = Mock()
+    monkeypatch.setattr(http_runner.uvicorn, "run", run)
+    http_runner.run_http_server(host="0.0.0.0", port=8765)
+    # The SDK sends the rejection before raising to abort the SSE connection.
+    transport = httpx.ASGITransport(app=run.call_args.args[0], raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8765") as http:
+        assert (await http.get("/sse", headers={"Host": "external.invalid"})).status_code == 421
+        assert (await http.get("/sse", headers={"Origin": "https://external.invalid"})).status_code == 403
 
 
 def test_stdio_debug(monkeypatch, capsys):
@@ -64,7 +77,8 @@ def test_stdio_entry_point_defaults_to_no_capture(monkeypatch, capsys):
 
 
 @pytest.mark.asyncio
-async def test_stdio_session():
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_stdio_session(mode):
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "brewfather_mcp.main"],
@@ -75,16 +89,19 @@ async def test_stdio_session():
             if k.startswith(("BREWFATHER_", "PYTHON_DOTENV_"))
         },
     )
-    async with asyncio.timeout(20), stdio_client(params) as streams:
-        async with ClientSession(*streams) as session:
-            await session.initialize()
-            tools = (await session.list_tools()).tools
-            assert len(tools) == 46
-            assert {t.name for t in tools if t.outputSchema} == server.STRUCTURED_TOOLS
-            result = await session.call_tool("list_inventory_categories", {})
-            assert not result.isError and "Hops" in result.content[0].text
-            prompt = await session.get_prompt("suggest_beer_styles")
-            assert [m.role for m in prompt.messages] == ["assistant", "user"]
+    async with asyncio.timeout(20), Client(params, mode=mode) as session:
+        tools = (await session.list_tools()).tools
+        assert len(tools) == 46
+        if mode == "legacy":
+            assert session.session.initialize_result.server_info.version == server.server_version()
+        read_tools = {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
+        assert len(read_tools) == 31
+        assert all(not name.startswith(("create_", "update_", "delete_")) for name in read_tools)
+        assert {t.name for t in tools if t.output_schema} == server.STRUCTURED_TOOLS
+        result = await session.call_tool("list_inventory_categories", {})
+        assert not result.is_error and "Hops" in result.content[0].text
+        prompt = await session.get_prompt("suggest_beer_styles")
+        assert [m.role for m in prompt.messages] == ["assistant", "user"]
 
 
 RECIPE = {
@@ -225,22 +242,39 @@ async def test_formatted_resources(
     url = f"{BASE_URL}/{path}"
     respx_mock.get(url).respond(200, json=[record])
     respx_mock.get(f"{url}/{record['_id']}").respond(200, json=record)
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as session:
+    async with Client(server.mcp) as session:
         result = await session.call_tool(listing, {})
-        assert not result.isError and "Sample" in result.content[0].text
+        assert not result.is_error and "Sample" in result.content[0].text
         result = await session.call_tool(detail, {key: record["_id"]})
-        assert not result.isError, result.content
+        assert not result.is_error, result.content
         assert all(part in result.content[0].text for part in expected), result.content
     assert len(respx_mock.calls) == 2
 
 
 @pytest.mark.asyncio
-async def test_write_guard_before_sdk_conversion(client, respx_mock):
-    async with create_connected_server_and_client_session(
-        server.mcp._mcp_server
-    ) as session:
+async def test_structured_wire_contract(client, respx_mock):
+    route = respx_mock.get(f"{BASE_URL}/recipes/r").respond(200, json={"_id": "r", "name": "Sample"})
+    outputs = []
+    for mode in ("legacy", "auto"):
+        async with Client(server.mcp, mode=mode) as session:
+            tools = (await session.list_tools()).tools
+            schema = next(t for t in tools if t.name == "analyze_recipe").model_dump(by_alias=True)
+            assert schema["inputSchema"]["required"] == ["recipe_id"]
+            assert schema["outputSchema"]["type"] == "object"
+            assert schema["annotations"]["readOnlyHint"]
+            result = await session.call_tool("analyze_recipe", {"recipe_id": "r"})
+            wire = result.model_dump(by_alias=True)
+            assert not wire["isError"]
+            assert wire["structuredContent"] == json.loads(wire["content"][0]["text"])
+            outputs.append(wire["structuredContent"])
+    assert outputs[0] == outputs[1]
+    assert route.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_write_guard_before_sdk_conversion(client, respx_mock, mode):
+    async with Client(server.mcp, mode=mode) as session:
         for name, args in [
             ("update_batch", {"batch_id": "b", "measuredFg": "null"}),
             (
@@ -261,21 +295,20 @@ async def test_write_guard_before_sdk_conversion(client, respx_mock):
             ),
             ("delete_recipe", {"recipe_id": "r"}),
         ]:
-            assert (await session.call_tool(name, args)).isError
+            assert (await session.call_tool(name, args)).is_error
         assert not respx_mock.calls
         route = respx_mock.patch(f"{BASE_URL}/batches/b").respond(200, text="Updated")
         result = await session.call_tool(
             "update_batch", {"batch_id": "b", "measuredFg": None}
         )
-        assert not result.isError
+        assert not result.is_error
         assert json.loads(route.calls.last.request.content) == {"measuredFg": None}
 
 
 @pytest.mark.asyncio
-async def test_parallel_inventory_is_ordered(client, monkeypatch, respx_mock):
+async def test_parallel_inventory_is_ordered(client, respx_mock):
     started = set()
     ready = asyncio.Event()
-    monkeypatch.setattr(server.mcp, "get_context", lambda: AsyncMock())
 
     async def fetch(request):
         started.add(request.url.path)
@@ -286,7 +319,7 @@ async def test_parallel_inventory_is_ordered(client, monkeypatch, respx_mock):
 
     respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").mock(side_effect=fetch)
     async with asyncio.timeout(5), client.transport.session():
-        result = await server.inventory_summary()
+        result = await server.inventory_summary(AsyncMock())
     assert len(respx_mock.calls) == 4
     assert (
         result.index("Fermentables")
@@ -301,7 +334,7 @@ async def test_parallel_inventory_is_ordered(client, monkeypatch, respx_mock):
 async def test_summary_stops_on_global_errors(client, respx_mock, code):
     respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").respond(code)
     with pytest.raises(RateLimitError if code == 429 else httpx.HTTPStatusError):
-        await server.inventory_summary()
+        await server.inventory_summary(AsyncMock())
 
 
 @pytest.mark.asyncio
@@ -606,3 +639,24 @@ async def test_batch_detail_rejects_boolean_measurements(client, respx_mock, fie
     respx_mock.get(f"{BASE_URL}/batches/b").respond(200, json={**BATCH, **fields})
     with pytest.raises(ToolError, match="Invalid data for get_batch_detail"):
         await server.mcp.call_tool("get_batch_detail", {"batch_id": "b"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure, expected", [
+    (httpx.ReadTimeout("private"), "before retrying a write"),
+    (ValueError("private"), "Error executing tool"),
+])
+async def test_upstream_exception_text_is_private(client, respx_mock, failure, expected, caplog):
+    respx_mock.get(f"{BASE_URL}/recipes").mock(side_effect=failure)
+    async with Client(server.mcp) as session:
+        result = await session.call_tool("list_recipes", {})
+    assert result.is_error and expected in result.content[0].text
+    assert "private" not in result.content[0].text + caplog.text
+
+
+def test_version_in_source_and_installed_package(monkeypatch):
+    expected = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+    monkeypatch.setattr(metadata, "version", Mock(side_effect=metadata.PackageNotFoundError))
+    assert server.server_version() == expected
+    monkeypatch.setattr(metadata, "version", Mock(return_value="2.1.3"))
+    assert server.server_version() == "2.1.3"

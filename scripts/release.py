@@ -54,7 +54,10 @@ def compose(source, image):
 def assets(source, output, image):
     text = (source / ".env.example").read_text()
     for name in ("BREWFATHER_API_USER_ID", "BREWFATHER_API_KEY"):
-        if re.findall(rf"^{name}=(.*)$", text, re.MULTILINE) != [""]:
+        # Ship only the canonical empty placeholder. Dotenv and Compose
+        # accept other forms, including quoted names and export prefixes.
+        mentions = [line for line in text.splitlines() if name in line]
+        if mentions != [f"{name}="]:
             raise ValueError(f"{name} must be empty")
     (output / "env.example").write_text(text)
     (output / "docker-compose.yaml").write_text(

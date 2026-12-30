@@ -12,6 +12,8 @@ The server provides 52 tools and five prompts. Use `tools/list` to see the schem
 
 [Configure permissions](../README.md#mcp-permissions) separately from your Brewfather key. The server rejects unknown top-level arguments, including misspelled filters. Nested Brewfather fields inside recipe and inventory writes remain extensible.
 
+Use JSON integers for limits and JSON booleans for filters. For example, send `{"limit":10,"inventory_exists":false}`. Calendar filters such as `as_of`, `start_date` and `end_date` require `YYYY-MM-DD`. [Sensor time filters](#batch-readings) accept Unix milliseconds or timestamps with a timezone.
+
 ## Read tools
 
 [Inventory](#inventory) · [Recipes and batches](#recipes-and-batches) · [Filters](#filtering-and-pagination) · [Planning](#planning-and-inventory-reports) · [Recipe analysis](#recipe-analysis) · [Readings](#batch-readings) · [Fermentation](#fermentation-analysis) · [History](#brewing-history) · [Prompts](#brewing-assistant-prompts)
@@ -249,7 +251,7 @@ These tools require `inventory.write`. Use kilograms for fermentables, grams for
 | `update_misc` | `{"item_id":"misc-1","changes":{"notes":"For mash water"}}` | Edit notes. |
 | `update_misc_inventory` | `{"item_id":"misc-1","inventory_amount":0}` | Set the balance to zero. |
 
-Create tools take an `item` object and return the new ID. Edit tools take `item_id` and `changes`. Send Brewfather field names and numbers without unit suffixes. Root fields starting with `_` and server timestamps are excluded from writes.
+Create tools take an `item` object and return the new ID. Edit tools take `item_id` and `changes`. Send Brewfather field names and numbers without unit suffixes. Stock values also accept finite decimal strings such as `"-0.5"`. Digit separators, booleans and values such as `"5kg"` are rejected before the request. Root fields starting with `_` and server timestamps are excluded from writes.
 
 For stock-only tools, supply exactly one of `inventory_amount` (new absolute level, including zero) or `inventory_adjust` (signed change). For example, `update_hop_inventory` with `{"item_id":"your-hop-id","inventory_adjust":-35}` deducts 35 g. In a combined edit, use `changes.inventory` for the absolute level or `changes.inventory_adjust` for the adjustment.
 
