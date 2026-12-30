@@ -1,16 +1,28 @@
 """Brewfather v2 query parameters and strict batch write schema."""
 
+import re
 from dataclasses import asdict, dataclass
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal, TypedDict
 from urllib.parse import urlencode
 
-from pydantic import ConfigDict, Field, TypeAdapter, with_config
+from pydantic import BeforeValidator, ConfigDict, Field, TypeAdapter, with_config
 
 from .errors import InvalidData
 
 DEFAULT_LIST_LIMIT = 100
 API_PAGE_SIZE = 50
+
+
+def _calendar_date(value):
+    # Pydantic otherwise interprets numbers and numeric strings as Unix times.
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Expected YYYY-MM-DD")
+    return value
+
+
+CalendarDate = Annotated[date, BeforeValidator(_calendar_date)]
 
 
 class OrderByDirection(StrEnum):

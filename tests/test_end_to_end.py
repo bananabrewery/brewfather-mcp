@@ -5,6 +5,9 @@ import json
 import os
 import runpy
 import sys
+import tomllib
+from importlib import metadata
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -89,6 +92,11 @@ async def test_stdio_session(mode):
     async with asyncio.timeout(20), Client(params, mode=mode) as session:
         tools = (await session.list_tools()).tools
         assert len(tools) == 46
+        if mode == "legacy":
+            assert session.session.initialize_result.server_info.version == server.server_version()
+        read_tools = {t.name for t in tools if t.annotations and t.annotations.read_only_hint}
+        assert len(read_tools) == 31
+        assert all(not name.startswith(("create_", "update_", "delete_")) for name in read_tools)
         assert {t.name for t in tools if t.output_schema} == server.STRUCTURED_TOOLS
         result = await session.call_tool("list_inventory_categories", {})
         assert not result.is_error and "Hops" in result.content[0].text
@@ -644,3 +652,11 @@ async def test_upstream_exception_text_is_private(client, respx_mock, failure, e
         result = await session.call_tool("list_recipes", {})
     assert result.is_error and expected in result.content[0].text
     assert "private" not in result.content[0].text + caplog.text
+
+
+def test_version_in_source_and_installed_package(monkeypatch):
+    expected = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+    monkeypatch.setattr(metadata, "version", Mock(side_effect=metadata.PackageNotFoundError))
+    assert server.server_version() == expected
+    monkeypatch.setattr(metadata, "version", Mock(return_value="2.1.3"))
+    assert server.server_version() == "2.1.3"

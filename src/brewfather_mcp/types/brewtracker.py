@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, RootModel, field_validator
 
-from .base import reject_boolean
+from .base import numeric_input
 
 
 class BrewTrackerStep(BaseModel):
@@ -101,7 +101,7 @@ class BatchReading(BaseModel):
     _numeric_fields = field_validator(
         "time", "temp", "sg", "ph", "target_temp", "pressure", "battery", "rssi", "angle",
         "interval", "room_temp", "fridge_temp", "beer", "bpm", mode="before",
-    )(reject_boolean)
+    )(numeric_input)
 
     model_config = {
         "populate_by_name": True,

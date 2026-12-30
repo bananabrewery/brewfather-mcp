@@ -49,17 +49,16 @@ class InventorySnapshot:
         categories: Iterable[InventoryCategory],
         *,
         positive_only: bool,
-        analysis: bool = False,
     ) -> "InventorySnapshot":
         kinds = list(dict.fromkeys(categories))
-        extra = ",costPerAmount,substitutes" if analysis else ""
 
+        # Planning, costing and substitutions share the same validated pages.
         async def fetch(kind: InventoryCategory) -> list[StockItem]:
             return await client.get_inventory_snapshot(
                 kind,
                 "unit,bestBeforeDate,costPerAmount"
                 if positive_only
-                else f"{_FIELDS[kind]},bestBeforeDate{extra}",
+                else f"{_FIELDS[kind]},bestBeforeDate,costPerAmount,substitutes",
                 positive_only=positive_only,
             )
 
@@ -158,6 +157,8 @@ def unit_price(cost: object, unit: str | None) -> tuple[Decimal | None, str | No
         return None, "missing_unit"
     if cost is None or cost == "":
         return None, "missing_cost"
+    if isinstance(cost, str) and "_" in cost:
+        return None, "invalid_cost"
     try:
         price = Decimal(str(cost))
     except InvalidOperation:

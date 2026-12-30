@@ -7,6 +7,7 @@ import httpx
 import pytest
 from mcp.client import Client
 from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_PARAMS
 
 from brewfather_mcp import server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
@@ -341,8 +342,9 @@ async def test_prompt_discovery_and_rendering(session, respx_mock, documented_ca
     ],
 )
 async def test_prompts_validate_arguments(session, respx_mock, name, args):
-    with pytest.raises(MCPError):
+    with pytest.raises(MCPError) as error:
         await session.get_prompt(name, args)
+    assert error.value.code == INVALID_PARAMS
     assert not respx_mock.calls
 
 
@@ -363,3 +365,13 @@ async def test_comparison_cancels_pending_read_on_failure(session, monkeypatch):
     monkeypatch.setattr(server.brewfather_client, "get_history_batch", fetch)
     result = await session.call_tool("compare_batches", {"batch_id": "bad", "other_batch_id": "slow"})
     assert result.is_error and finished.is_set()
+
+
+@pytest.mark.parametrize("mode", ["legacy", "auto"])
+@pytest.mark.parametrize("args", [{"recipe_id": "private value"}, {"recipe_id": "r", "notes": "private value"}])
+async def test_invalid_prompt_does_not_log_values(caplog, mode, args):
+    async with Client(server.mcp, mode=mode) as session:
+        with pytest.raises(MCPError) as error:
+            await session.get_prompt("plan_brew_day", args)
+    assert error.value.code == INVALID_PARAMS
+    assert "private value" not in str(error.value) + caplog.text

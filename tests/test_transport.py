@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import subprocess
@@ -143,6 +144,31 @@ async def test_long_cooldown_shared_by_endpoints(respx_mock):
     with pytest.raises(RateLimitError):
         await client.get_batches_list()
     assert len(respx_mock.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_overlapping_429s_use_longest_remaining_cooldown(respx_mock):
+    client = BrewfatherClient()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_patch(request):
+        started.set()
+        await release.wait()
+        return httpx.Response(429, headers={"Retry-After": "1"})
+
+    respx_mock.patch(f"{BASE_URL}/batches/id").mock(side_effect=delayed_patch)
+    respx_mock.get(f"{BASE_URL}/recipes").respond(429, headers={"Retry-After": "120"})
+    async with asyncio.timeout(5), client.transport.session():
+        patch = asyncio.create_task(client.update_batch_detail("id", {"measuredOg": 1.05}))
+        await started.wait()
+        with pytest.raises(RateLimitError):
+            await client.get_recipes_list()
+        release.set()
+        with pytest.raises(RateLimitError) as error:
+            await patch
+        assert 115 <= error.value.retry_after <= 120
+    assert len(respx_mock.calls) == 2
 
 
 @pytest.mark.asyncio

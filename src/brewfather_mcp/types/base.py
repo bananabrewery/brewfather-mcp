@@ -1,19 +1,23 @@
 # Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, FiniteFloat
 
 
-def reject_boolean(value):
+def numeric_input(value):
     """Keep numeric strings from older devices, but never turn true into 1.0 SG."""
     if isinstance(value, bool):
         raise ValueError("A boolean is not a measurement")
+    if isinstance(value, str) and "_" in value:
+        raise ValueError("Numeric strings cannot contain digit separators")
     return value
 
 
-Measurement = Annotated[float, BeforeValidator(reject_boolean)]
+Measurement = Annotated[FiniteFloat, BeforeValidator(numeric_input)]
+Quantity = Annotated[Decimal, Field(allow_inf_nan=False), BeforeValidator(numeric_input)]
 
 
 class ReadEnum(StrEnum):

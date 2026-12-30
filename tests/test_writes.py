@@ -123,6 +123,9 @@ async def test_explicit_replacement_and_partial_patch(respx_mock):
     ("update_hop", {"item_id": "../x", "changes": {"inventory": 0}}),
     ("update_hop", {"item_id": "x", "changes": {"inventory": 0, "inventory_adjust": 1}}),
     ("update_misc", {"item_id": "x", "changes": {"inventory": "1kg"}}),
+    ("update_hop_inventory", {"item_id": "x", "inventory_amount": "1_2"}),
+    ("update_hop", {"item_id": "x", "changes": {"inventory_adjust": "2_0"}}),
+    ("create_hop", {"item": {"name": "Citra", "inventory": "1__0"}}),
     ("update_misc", {"item_id": "x", "changes": {"inventory_adjust": "NaN"}}),
     ("update_yeast_inventory", {"item_id": "x", "inventory_amount": 1, "inventory_adjust": 1}),
     ("update_hop_inventory", {"item_id": "x", "inventory_adjust": "Infinity"}),
@@ -194,3 +197,10 @@ async def test_recipe_limits_preserve_zero_and_fractional_values(respx_mock):
     }
     await call("create_recipe", recipe=recipe)
     assert body(route) == recipe
+
+
+@pytest.mark.parametrize("quantity, expected", [("0", 0), (" -0.5 ", -0.5), ("+.5", 0.5), ("1.5e2", 150)])
+async def test_valid_stock_strings(quantity, expected, respx_mock):
+    route = respx_mock.patch(f"{BASE_URL}/inventory/hops/i").respond(200, text="Updated")
+    await call("update_hop_inventory", item_id="i", inventory_adjust=quantity)
+    assert body(route) == {"inventory_adjust": expected}

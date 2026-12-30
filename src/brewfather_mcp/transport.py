@@ -168,7 +168,11 @@ class BrewfatherTransport:
                 if response.status_code != 429:
                     return response.raise_for_status()
                 delay = retry_delay(response.headers.get("Retry-After"))
-                self._blocked_until = max(self._blocked_until, time.monotonic() + delay)
+                # Another in-flight request may already have set a longer
+                # cooldown. Report and honor the same deadline on every path.
+                now = time.monotonic()
+                self._blocked_until = max(self._blocked_until, now + delay)
+                delay = self._blocked_until - now
                 if not can_retry or delay > self.MAX_RETRY_WAIT:
                     raise RateLimitError(delay)
                 can_retry = False

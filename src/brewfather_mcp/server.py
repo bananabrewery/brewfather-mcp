@@ -1,18 +1,22 @@
 # Modified by Banana Brewery from brewfather/brewfather-mcp. See NOTICE.
 import json
 import logging
+import tomllib
 from bisect import bisect_left
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
+from importlib import metadata
+from pathlib import Path
 from typing import Annotated
 
 from dotenv import load_dotenv
 from httpx import HTTPStatusError, RequestError
+from mcp import MCPError
 from mcp.server.mcpserver import Context, MCPServer, Message
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import TextContent, ToolAnnotations
-from pydantic import Field, ValidationError
+from mcp.types import INVALID_PARAMS, TextContent, ToolAnnotations
+from pydantic import Field, StrictBool, StrictInt, ValidationError
 
 from brewfather_mcp import fermentation, history, planning, recipe_analysis, stock
 from brewfather_mcp.api import BrewfatherClient
@@ -34,6 +38,7 @@ from brewfather_mcp.inventory import (
 from brewfather_mcp.prompts import GUIDANCE, register_prompts
 from brewfather_mcp.queries import (
     DEFAULT_LIST_LIMIT,
+    CalendarDate,
     CarbonationTemp,
     Fields,
     Gravity,
@@ -89,8 +94,35 @@ ANALYSIS_TOOLS = {
 }
 STRUCTURED_TOOLS = INVENTORY_TOOLS | ANALYSIS_TOOLS
 
+_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False)
+
+
+def server_version() -> str:
+    """Report the application version, including in the source-only Docker image."""
+    try:
+        return metadata.version("brewfather-mcp")
+    except metadata.PackageNotFoundError:
+        project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        return tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
+
 
 class BrewfatherMCP(MCPServer):
+    async def get_prompt(self, name, arguments=None, context=None):
+        try:
+            return await super().get_prompt(name, arguments, context)
+        except ValueError as exc:
+            # SDK 2.x wraps Pydantic failures in rendering errors. Without
+            # this translation the dispatcher logs rejected argument values.
+            cause = exc.__cause__
+            while cause is not None:
+                if isinstance(cause, ValidationError):
+                    raise MCPError(
+                        code=INVALID_PARAMS,
+                        message="Invalid prompt arguments. Check IDs, batch count and argument names.",
+                    ) from None
+                cause = cause.__cause__
+            raise
+
     async def call_tool(self, name, arguments, context=None):
         # MCPServer parses strings such as "null" before Pydantic validation and
         # silently drops unknown arguments. Check intent before conversion.
@@ -128,7 +160,7 @@ class BrewfatherMCP(MCPServer):
             raise ToolError(f"Error executing tool {name}") from None
 
 
-mcp = BrewfatherMCP("BrewfatherMCP", lifespan=lifespan)
+mcp = BrewfatherMCP("BrewfatherMCP", version=server_version(), lifespan=lifespan)
 
 
 def write_tool(*, method="PATCH", **kwargs):
@@ -166,7 +198,7 @@ async def styles_based_inventory_prompt() -> list[Message]:
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_inventory_categories",
     description="Lists the available inventory categories.",
 )
@@ -211,20 +243,20 @@ DETAIL_HELP = " Use include to request selected fields as JSON."
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_fermentables",
     description="List all the fermentables (malts, adjuncts, grains, etc) inventory." + LIST_HELP + STOCK_HELP,
 )
 async def read_fermentables(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
-    inventory_exists: bool | None = None,
-    inventory_negative: bool = False,
-    inventory_zero: bool = False,
+    complete: StrictBool = False,
+    inventory_exists: StrictBool | None = None,
+    inventory_negative: StrictBool = False,
+    inventory_zero: StrictBool = False,
 ) -> str:
     try:
         params = _inventory_params(
@@ -253,7 +285,7 @@ Identifier: {item.id}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_fermentable_detail",
     description="Detailed information of the fermentable item." + DETAIL_HELP,
 )
@@ -305,20 +337,20 @@ ID: {item.id}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_hops",
     description="Lists all hops in inventory with their basic properties like alpha acids, quantity, and usage type." + LIST_HELP + STOCK_HELP,
 )
 async def read_hops(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
-    inventory_exists: bool | None = None,
-    inventory_negative: bool = False,
-    inventory_zero: bool = False,
+    complete: StrictBool = False,
+    inventory_exists: StrictBool | None = None,
+    inventory_negative: StrictBool = False,
+    inventory_zero: StrictBool = False,
 ) -> str:
     try:
         params = _inventory_params(
@@ -348,7 +380,7 @@ Use: {item.use}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_hop_detail",
     description="Detailed information about a specific hop including origin, characteristics, oil composition, and storage details." + DETAIL_HELP,
 )
@@ -397,20 +429,20 @@ ID: {item.id}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_yeasts",
     description="Lists all yeasts in inventory with their basic properties like attenuation, quantity, and type." + LIST_HELP + STOCK_HELP,
 )
 async def read_yeasts(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
-    inventory_exists: bool | None = None,
-    inventory_negative: bool = False,
-    inventory_zero: bool = False,
+    complete: StrictBool = False,
+    inventory_exists: StrictBool | None = None,
+    inventory_negative: StrictBool = False,
+    inventory_zero: StrictBool = False,
 ) -> str:
     try:
         params = _inventory_params(
@@ -440,7 +472,7 @@ Type: {display(item.type)}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_yeast_detail",
     description="Detailed information about a specific yeast including manufacturer, specifications, temperature range, and storage details." + DETAIL_HELP,
 )
@@ -491,11 +523,11 @@ Rev: {item.rev}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="inventory_summary",
     description="Summarize positive stock, up to limit items per category (default 100).",
 )
-async def inventory_summary(ctx: Context, limit: int = DEFAULT_LIST_LIMIT) -> str:
+async def inventory_summary(ctx: Context, limit: StrictInt = DEFAULT_LIST_LIMIT) -> str:
     if limit < 1:
         raise InvalidData("limit must be positive")
     categories = (
@@ -528,11 +560,10 @@ async def inventory_summary(ctx: Context, limit: int = DEFAULT_LIST_LIMIT) -> st
 
     # One task per category. Pages within a category stay sequential.
     sections = await parallel(section(*category) for category in categories)
-    await ctx.report_progress(100, 100)
+    # Direct SDK calls have no peer to receive progress notifications.
+    if ctx.protocol_version is not None:
+        await ctx.report_progress(100, 100)
     return "\n---\n".join(sections)
-
-
-_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False)
 
 
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
@@ -578,7 +609,7 @@ async def generate_shopping_list(
 async def inventory_expiration_report(
     days: Annotated[int, Field(strict=True, ge=0, le=3650)] = 30,
     category: InventoryCategory | None = None,
-    as_of: date | None = None,
+    as_of: CalendarDate | None = None,
 ) -> stock.ExpirationReport:
     """List positive stock past or approaching best-before dates, oldest first.
     The inclusive window starts on as_of (YYYY-MM-DD, default server today).
@@ -661,17 +692,17 @@ async def suggest_ingredient_substitutions(
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_batches",
     description="List batches, optionally filtered by status." + LIST_HELP,
 )
 async def read_batches_list(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
+    complete: StrictBool = False,
     status: Status | None = None,
 ) -> str:
     try:
@@ -708,7 +739,7 @@ Recipe Name: {display(item.recipe_name)}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_batch_detail",
     description="Get detailed information for a specific batch." + DETAIL_HELP,
 )
@@ -1009,17 +1040,17 @@ async def update_batch(
 
 # Recipe Endpoints
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_recipes",
     description="Lists all recipes." + LIST_HELP,
 )
 async def read_recipes_list(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
+    complete: StrictBool = False,
 ) -> str:
     try:
         params = ListQueryParams(
@@ -1045,7 +1076,7 @@ Type: {item.type or 'N/A'}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_recipe_detail",
     description="Get detailed information for a specific recipe including ingredients, process details and specifications." + DETAIL_HELP,
 )
@@ -1062,20 +1093,20 @@ async def read_recipe_detail(recipe_id: str, include: Fields | None = None) -> s
 
 # Miscellaneous Inventory Endpoints
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="list_misc_items",
     description="Lists all miscellaneous inventory items." + LIST_HELP + STOCK_HELP,
 )
 async def read_miscs_list(
-    limit: int = DEFAULT_LIST_LIMIT,
+    limit: StrictInt = DEFAULT_LIST_LIMIT,
     start_after: str | None = None,
     order_by: str | None = None,
     order_by_direction: OrderByDirection | None = None,
     include: Fields | None = None,
-    complete: bool = False,
-    inventory_exists: bool | None = None,
-    inventory_negative: bool = False,
-    inventory_zero: bool = False,
+    complete: StrictBool = False,
+    inventory_exists: StrictBool | None = None,
+    inventory_negative: StrictBool = False,
+    inventory_zero: StrictBool = False,
 ) -> str:
     try:
         params = _inventory_params(
@@ -1103,7 +1134,7 @@ Notes: {item.notes or 'N/A'}
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_misc_detail",
     description="Get detailed information for a specific miscellaneous inventory item." + DETAIL_HELP,
 )
@@ -1262,7 +1293,7 @@ async def update_misc_inventory_tool(
 
 # Brewtracker endpoints - Enhanced brewing information
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_batch_brewtracker",
     description="Get detailed brewing process guidance and timeline for a batch",
 )
@@ -1324,7 +1355,7 @@ Completed: {'Yes' if tracker.completed else 'No'} | Notifications: {'On' if trac
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_batch_last_reading",
     description="Get the most recent sensor reading from brewing devices for a batch",
 )
@@ -1385,9 +1416,12 @@ MEASUREMENTS:
 def _timestamp_ms(value: int | str | None) -> int | None:
     if value is None or isinstance(value, int):
         return value
-    if value.isdecimal():
-        return int(value)
-    date = datetime.fromisoformat(value)
+    try:
+        if value.isdecimal():
+            return int(value)
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        raise InvalidData("Use Unix milliseconds or an ISO timestamp with a timezone") from None
     if date.tzinfo is None:
         raise InvalidData("Include a timezone offset or Z in ISO timestamps")
     return round(date.timestamp() * 1000)
@@ -1425,15 +1459,15 @@ READING_HELP = (
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_batch_readings",
     description="Return original reading fields as JSON. Omit limit for all readings." + READING_HELP,
 )
 async def get_batch_readings(
     batch_id: str,
-    limit: int | None = None,
-    start_time: int | str | None = None,
-    end_time: int | str | None = None,
+    limit: StrictInt | None = None,
+    start_time: StrictInt | str | None = None,
+    end_time: StrictInt | str | None = None,
     device_id: str | None = None,
     reading_type: str | None = None,
 ) -> str:
@@ -1446,15 +1480,15 @@ async def get_batch_readings(
 
 
 @mcp.tool(
-    structured_output=False,
+    annotations=_READ_ONLY, structured_output=False,
     name="get_batch_readings_summary",
     description="Summarize recent batch readings and trends." + READING_HELP,
 )
 async def get_batch_readings_summary(
     batch_id: str,
-    limit: int = 10,
-    start_time: int | str | None = None,
-    end_time: int | str | None = None,
+    limit: StrictInt = 10,
+    start_time: StrictInt | str | None = None,
+    end_time: StrictInt | str | None = None,
     device_id: str | None = None,
     reading_type: str | None = None,
 ) -> str:
@@ -1530,7 +1564,7 @@ Showing latest {len(recent_readings)} readings:
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
 async def analyze_fermentation(
     batch_id: ResourceId, device_id: str | None = None, reading_type: str | None = None,
-    start_time: int | str | None = None, end_time: int | str | None = None,
+    start_time: StrictInt | str | None = None, end_time: StrictInt | str | None = None,
     window_hours: Annotated[int, Field(strict=True, ge=1, le=720)] = 48,
     max_gap_hours: Annotated[int, Field(strict=True, ge=1, le=720)] = 12,
     sg_tolerance: Annotated[float, Field(strict=True, ge=0, le=0.1, allow_inf_nan=False)] = 0.001,
@@ -1565,8 +1599,8 @@ async def compare_batches(batch_id: ResourceId, other_batch_id: ResourceId) -> h
 @mcp.tool(annotations=_READ_ONLY, structured_output=True)
 async def analyze_brewing_history(
     recipe_id: ResourceId | None = None,
-    start_date: date | None = None,
-    end_date: date | None = None,
+    start_date: CalendarDate | None = None,
+    end_date: CalendarDate | None = None,
     include_archived: Annotated[bool, Field(strict=True)] = False,
     group_by: history.Grouping = "year",
 ) -> history.BrewingHistory:

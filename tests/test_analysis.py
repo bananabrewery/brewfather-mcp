@@ -646,3 +646,11 @@ async def test_boolean_reference_never_becomes_a_gravity(session, respx_mock, re
     batch(respx_mock, [reading(1, 1.01)], **reference)
     result = await session.call_tool("analyze_fermentation", {"batch_id": "b"})
     assert result.is_error and "Invalid data" in result.content[0].text
+
+
+async def test_temperature_jump_at_exact_decimal_boundary(session, respx_mock):
+    rows = [reading(0, 1.01, temp=1.1), reading(1, 1.01, temp=4.1), reading(2, 1.01, temp=7.099)]
+    batch(respx_mock, rows)
+    report = await call(session, "analyze_fermentation", batch_id="b", end_time=2 * HOUR)
+    jumps = [a for a in report["streams"][0]["alerts"] if a["reason"] == "temperature_jump"]
+    assert jumps == [{"reason": "temperature_jump", "count": 1, "latest_ms": HOUR}]

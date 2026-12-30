@@ -17,7 +17,9 @@ The server uses the [MCP Python SDK 2.x](https://github.com/modelcontextprotocol
 
 Each stdio process or SSE connection has its own pending deletion. The SDK injects the request context into tools that need progress reporting or a confirmation. Reconnecting invalidates any pending confirmation. The HTTP runner exposes only SSE. With protocol revision `2026-07-28`, the SDK’s Streamable HTTP handler shares application state across independent requests. Enabling `/mcp` in full mode would require a separate way to bind confirmations to one client.
 
-The server checks raw arguments before SDK conversion. It reports validation locations, HTTP status codes and [known application errors](../src/brewfather_mcp/errors.py) without passing through upstream exception messages. Keep private data out of application error messages.
+The server checks raw arguments before SDK conversion. It reports validation locations, HTTP status codes and [known application errors](../src/brewfather_mcp/errors.py) without passing through upstream exception messages. Invalid prompt arguments return `-32602` without logging their values. Keep private data out of application error messages.
+
+The version in `serverInfo.version` identifies the application. Installed packages read it from distribution metadata and the source-only container reads `pyproject.toml`. To check the SDK version separately, run `uv run --locked python -c "from importlib.metadata import version; print(version('mcp'))"`.
 
 ## API coverage
 
@@ -34,7 +36,7 @@ The [query models](../src/brewfather_mcp/queries.py) encode cursor, field and so
 
 ## Permissions and privacy
 
-- The [local mode](../README.md#mcp-permissions) controls both the tool catalog and the HTTP methods the transport accepts. Brewfather also checks the API key scopes. Every client of the same process uses the same credentials.
+- The [local mode](../README.md#mcp-permissions) controls both the tool catalog and the HTTP methods the transport accepts. All 31 read tools advertise `readOnlyHint=true` and `destructiveHint=false`. These hints help clients display tools. The server independently enforces the local mode and Brewfather checks the API key scopes. Every client of the same process uses the same credentials.
 - Keep SSE on a trusted local machine. The HTTP service has no client authentication. The runner defaults to loopback and keeps SDK Host and Origin checks enabled. [Docker Compose](../docker-compose.yaml) publishes the port on loopback and runs the container without root privileges or Linux capabilities.
 - Access logs are disabled for the SSE runner. Tool validation errors omit raw inputs. [Debug capture](../CONTRIBUTING.md#local-response-capture) can store private responses on disk. Keep it off during routine use.
 - State lives in memory. Restarting clears the cache, rate counters and pending confirmations. The upstream allowance still applies to the API key.

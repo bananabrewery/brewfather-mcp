@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import InvalidData
+from .types.base import Quantity
 from .types.inventory import InventoryCategory
 from .types.recipe import RecipeDetail
 from .units import UnitError, convert_amount, ingredient_unit
@@ -28,13 +29,13 @@ class Ingredient(BaseModel):
     product_id: str | None = Field(default=None, alias="productId")
     form: str | None = None
     unit: str | None = None
-    amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
-    inventory: Decimal | None = Field(default=None, allow_inf_nan=False)
+    amount: Quantity | None = Field(default=None, ge=0)
+    inventory: Quantity | None = None
 
 
 class StockItem(Ingredient):
     id: str = Field(alias="_id", min_length=1)
-    alpha: Decimal | None = Field(default=None, allow_inf_nan=False)
+    alpha: Quantity | None = None
     substitutes: object = None
     best_before: object = Field(default=None, alias="bestBeforeDate")
     cost: object = Field(default=None, alias="costPerAmount")
@@ -141,7 +142,12 @@ class IngredientIndex:
                 )
             ids = (item.id,)
         else:
-            ids = tuple(i for i in named if _compatible(kind, item, self._ids[kind, i]))
+            # With only a name, every lot is a candidate. Avoid scanning and
+            # comparing every attribute of every lot for each recipe.
+            if not any(getattr(item, key) is not None for key in _ATTRIBUTES[kind]):
+                ids = tuple(named)
+            else:
+                ids = tuple(i for i in named if _compatible(kind, item, self._ids[kind, i]))
             if not ids:
                 return IngredientMatch(
                     category=kind,

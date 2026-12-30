@@ -6,20 +6,23 @@ import socket
 import subprocess
 import sys
 import time
+import tomllib
+from pathlib import Path
 
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
 
-async def check():
-    async with sse_client("http://127.0.0.1:8765/sse") as streams:
+async def check(version):
+    async with asyncio.timeout(60), sse_client("http://127.0.0.1:8765/sse") as streams:
         async with ClientSession(*streams) as session:
-            await session.initialize()
+            info = (await session.initialize()).server_info
+            assert info.version == version
             tools = (await session.list_tools()).tools
             assert len(tools) == 31
             structured = [tool for tool in tools if tool.output_schema]
             assert len(structured) == 13
-            assert all(tool.annotations.read_only_hint for tool in structured)
+            assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
             assert len((await session.list_prompts()).prompts) == 5
             prompt = await session.get_prompt("plan_brew_day", {"recipe_id": "test"})
             assert "check_recipe_inventory" in prompt.messages[-1].content.text
@@ -41,7 +44,9 @@ def main():
         env=env,
     ) as process:
         try:
-            deadline = time.monotonic() + 15
+            # Cross-architecture emulation can take over a minute to import
+            # the SDK. Native runs still proceed as soon as the port opens.
+            deadline = time.monotonic() + 150
             while True:
                 try:
                     with socket.create_connection(("127.0.0.1", 8765), timeout=1):
@@ -50,7 +55,8 @@ def main():
                     if process.poll() is not None or time.monotonic() > deadline:
                         raise
                     time.sleep(0.1)
-            asyncio.run(check())
+            version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+            asyncio.run(check(version))
         finally:
             process.terminate()
             try:

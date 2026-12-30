@@ -25,6 +25,7 @@ from brewfather_mcp.units import UnitError, convert_amount
         (1, "oz", "g", "28.349523125"),
         (-10, "g", "kg", "-0.01"),
         (Decimal("0.12"), " L ", "ml", "120"),
+        (Decimal("1.23456789012345678901234567895"), "g", "g", "1.23456789012345678901234567895"),
         (250, "ML", "l", "0.25"),
         (0, "items", "items", "0"),
         (50, "billion cells", "billion cells", "50"),
@@ -144,6 +145,7 @@ def test_match_real_models_and_serialize():
     "addition,status,candidates",
     [
         ({"name": "Citra"}, "ambiguous", ("a", "b")),
+        ({"name": "Citra", "year": 2025}, "ambiguous", ("a", "b")),
         ({"name": "Citra", "type": "Pellet"}, "name", ("a",)),
         ({"name": "Citra", "type": "Extract"}, "conflict", ("a", "b")),
         ({"name": "Citra", "_id": "a", "type": "Whole"}, "conflict", ("a",)),

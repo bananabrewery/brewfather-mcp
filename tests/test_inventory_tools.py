@@ -617,3 +617,23 @@ async def test_search_defers_candidate_details_until_stock_check(
     full = await call(session, "check_recipe_inventory", recipe_id="0")
     assert len(full["review"][0]["candidates"]) == 10
     assert len(respx_mock.calls) == 3
+
+
+async def test_planning_and_pricing_reuse_the_same_stock(session, respx_mock):
+    recipe(respx_mock, "r", hops=[{"name": "Citra", "amount": 10}])
+    stock = inventory(
+        respx_mock, "hops", {"_id": "h", "name": "Citra", "inventory": 15, "costPerAmount": 2}
+    )
+    plan = await call(session, "check_recipe_inventory", recipe_id="r")
+    assert plan["brewable"]
+    cost = await call(session, "estimate_recipe_cost", recipe_id="r", price_source="inventory")
+    assert Decimal(cost["total_cost"]) == 20
+    assert stock.call_count == 1
+    assert "costPerAmount" in stock.calls.last.request.url.params["include"]
+
+
+async def test_malformed_price_is_not_a_valuation(session, respx_mock):
+    inventory(respx_mock, "hops", {"_id": "h", "name": "Citra", "inventory": 1, "costPerAmount": "1_2"})
+    result = await call(session, "inventory_valuation", category="hops")
+    assert result["total_value"] is None
+    assert result["unpriced"][0]["reason"] == "invalid_cost"

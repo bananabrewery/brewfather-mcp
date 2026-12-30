@@ -1,5 +1,6 @@
 """Write schemas for Brewfather v2. Never serialize read models as PATCHes."""
 
+import re
 from typing import Annotated, Literal, TypedDict
 
 from pydantic import (
@@ -20,7 +21,13 @@ NonNegative = Annotated[float, Field(ge=0)]
 INGREDIENTS = frozenset({"fermentables", "hops", "yeasts", "miscs"})
 
 
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+
+
 def _stock_input(value):
+    # Python accepts digit separators in numeric strings ("1_2" becomes 12).
+    if isinstance(value, str) and not _NUMBER.fullmatch(value.strip()):
+        raise ValueError("Expected a decimal stock quantity")
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError("Stock must be a finite number without units")
     return value

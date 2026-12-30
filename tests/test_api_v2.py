@@ -211,3 +211,27 @@ async def test_inventory_detail_and_expiration_use_the_same_day(client, respx_mo
     assert "Manufacturing Date: 2025-01-01T00:00:00+00:00" in detail
     summary = await server.inventory_expiration_report(category=InventoryCategory.HOPS, as_of=date(2025, 12, 31))
     assert summary.entries[0].status == "today"
+
+
+@pytest.mark.parametrize("kind", ["Fermentables", "Hops", "Miscs", "Yeasts"])
+@pytest.mark.parametrize("checked", [True, 2, 0.5])
+def test_batch_ingredient_tracking(kind, checked):
+    addition = {
+        "name": "Ingredient", "checked": checked, "removedFromInventory": True,
+        "removedAmount": 0.5, "removedUnit": "kg", "inventoryUnit": "g",
+    }
+    batch = BatchDetail.model_validate({
+        "_id": "b", "recipe": {"_id": "r", "name": "IPA"}, f"batch{kind}": [addition]
+    })
+    item = getattr(batch, f"batch_{kind.lower()}")[0]
+    assert item.checked == checked and type(item.checked) is type(checked)
+    assert item.removed_from_inventory and item.removed_amount == 0.5
+    assert item.removed_unit == "kg" and item.inventory_unit == "g"
+
+
+@pytest.mark.parametrize("invalid", [True, False, "NaN", "inf", "1_2"])
+def test_invalid_stock_or_recipe_amount_is_never_displayed(invalid):
+    with pytest.raises(ValidationError):
+        Hop.model_validate({"_id": "h", "name": "Hop", "inventory": invalid})
+    with pytest.raises(ValidationError):
+        RecipeDetail.model_validate({"_id": "r", "name": "Recipe", "hops": [{"name": "Hop", "amount": invalid}]})

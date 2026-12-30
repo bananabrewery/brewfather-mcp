@@ -3,8 +3,8 @@ from typing import List
 
 from pydantic import BaseModel, Field, RootModel
 
-from .base import ReadEnum, VersionedModel
-from .inventory import InventoryDate, InventoryItem
+from .base import Measurement, ReadEnum, VersionedModel
+from .inventory import BatchStock, InventoryDate, InventoryItem
 
 
 class MiscUse(ReadEnum):
@@ -57,11 +57,11 @@ class MiscDetail(Misc, VersionedModel):
     Extended misc model with all additional properties from inventory detail context.
     """
     # Usage parameters
-    amount: float | None = None
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
+    amount: Measurement | None = None
+    cost_per_amount: Measurement | None = Field(alias="costPerAmount", default=None)
     time_unit: str | None = Field(alias="timeUnit", default=None)
     use: MiscUse | None = None
-    time: float | None = None
+    time: Measurement | None = None
     time_is_days: bool = Field(alias="timeIsDays", default=False)
     amount_per_l: float | None = Field(alias="amountPerL", default=None)
     concentration: float | None = None
@@ -86,13 +86,13 @@ class MiscDetail(Misc, VersionedModel):
 
 class RecipeMisc(MiscBase):
     """Miscellaneous ingredient in a recipe context"""
-    amount: float | None = None
+    amount: Measurement | None = None
     use: MiscUse | None = None
     unit: str | None = None
     
     # Timing
     time_unit: str | None = Field(alias="timeUnit", default=None)
-    time: float | None = None
+    time: Measurement | None = None
     time_is_days: bool = Field(alias="timeIsDays", default=False)
     
     # Measurements
@@ -113,7 +113,7 @@ class RecipeMisc(MiscBase):
     manufacturing_date: InventoryDate = Field(alias="manufacturingDate", default=None)
     
     # Optional inventory link
-    inventory: float | None = None
+    inventory: Measurement | None = None
     hidden: bool = False
     
     # ID may be null for custom recipe entries
@@ -124,15 +124,8 @@ class RecipeMisc(MiscBase):
     }
 
 
-class BatchMisc(RecipeMisc):
-    """Miscellaneous ingredient in a batch context with batch-specific tracking fields"""
-    
-    # Batch-specific tracking fields
-    display_amount: float = Field(alias="displayAmount", default=0.0)
-    total_cost: float = Field(alias="totalCost", default=0.0)
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
-    not_in_recipe: bool = Field(alias="notInRecipe", default=False)
-    inventory_unit: str | None = Field(alias="inventoryUnit", default=None)
+class BatchMisc(RecipeMisc, BatchStock):
+    """Ingredient addition with batch inventory tracking."""
 
     model_config = {
         "populate_by_name": True,

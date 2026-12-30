@@ -95,6 +95,16 @@ async def test_zero_filter_skips_nonmatching_pages(respx_mock):
     ("list_recipes", {"include": ["name"], "complete": True}),
     ("list_batches", {"status": "Invalid"}),
     ("list_hops", {"limit": -1}),
+    ("list_batches", {"limit": True}),
+    ("list_hops", {"inventory_zero": 1}),
+    ("list_recipes", {"complete": "yes"}),
+    ("get_batch_readings", {"batch_id": "b", "start_time": True}),
+    ("get_batch_readings", {"batch_id": "b", "end_time": "invalid"}),
+    ("get_batch_readings_summary", {"batch_id": "b", "limit": True}),
+    ("analyze_fermentation", {"batch_id": "b", "end_time": False}),
+    ("inventory_expiration_report", {"as_of": 0}),
+    ("analyze_brewing_history", {"start_date": "20261229"}),
+    ("analyze_brewing_history", {"end_date": "0"}),
     ("inventory_summary", {"limit": 0}),
     ("get_batch_readings_summary", {"batch_id": "b", "limit": 0}),
     ("list_batches", {"order_by_direction": "backwards"}),
@@ -187,3 +197,9 @@ async def test_validation_does_not_echo_private_data(client, respx_mock):
     with pytest.raises(ToolError, match="name") as error:
         await call("get_recipe_detail", recipe_id="r")
     assert "private text" not in str(error.value)
+
+
+async def test_direct_inventory_summary_without_progress_receiver(respx_mock):
+    route = respx_mock.get(url__startswith=f"{BASE_URL}/inventory/").respond(200, json=[])
+    summary = await call("inventory_summary")
+    assert summary.count("No positive stock") == 4 and route.call_count == 4

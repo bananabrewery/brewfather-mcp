@@ -3,8 +3,8 @@ from typing import List
 
 from pydantic import BaseModel, Field, RootModel
 
-from .base import ReadEnum, VersionedModel
-from .inventory import InventoryDate, InventoryItem
+from .base import Measurement, ReadEnum, VersionedModel
+from .inventory import BatchStock, InventoryDate, InventoryItem
 
 
 class YeastForm(ReadEnum):
@@ -80,8 +80,8 @@ class YeastDetail(Yeast, VersionedModel):
     starter: bool | None = None
     starter_size: float | None = Field(alias="starterSize", default=None)
     description: str | None = None
-    amount: float | None = None
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
+    amount: Measurement | None = None
+    cost_per_amount: Measurement | None = Field(alias="costPerAmount", default=None)
 
     # Documentation
     user_notes: str = Field(alias="userNotes", default="")
@@ -96,7 +96,7 @@ class YeastDetail(Yeast, VersionedModel):
 
 class RecipeYeast(YeastBase):
     """Yeast in a recipe context"""
-    amount: float | None = None
+    amount: Measurement | None = None
     
     # Laboratory and product info
     form: YeastForm | None = None
@@ -127,7 +127,7 @@ class RecipeYeast(YeastBase):
     starter_gram_extract: float | None = Field(alias="starterGramExtract", default=None)
     
     # Optional inventory link
-    inventory: float | None = None
+    inventory: Measurement | None = None
     hidden: bool = False
     
     # ID may be null for custom recipe entries  
@@ -141,16 +141,9 @@ class RecipeYeast(YeastBase):
     }
 
 
-class BatchYeast(RecipeYeast):
-    """Yeast in a batch context with batch-specific tracking fields"""
-    
-    # Batch-specific tracking fields
-    display_amount: float = Field(alias="displayAmount", default=0.0)
-    total_cost: float = Field(alias="totalCost", default=0.0)
-    cost_per_amount: float | None = Field(alias="costPerAmount", default=None)
-    not_in_recipe: bool = Field(alias="notInRecipe", default=False)
-    inventory_unit: str | None = Field(alias="inventoryUnit", default=None)
-    
+class BatchYeast(RecipeYeast, BatchStock):
+    """Ingredient addition with batch inventory tracking."""
+
     model_config = {
         "populate_by_name": True,
     }

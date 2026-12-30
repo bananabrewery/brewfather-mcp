@@ -189,7 +189,6 @@ def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) ->
         return values
 
     sg = series("sg")
-    temp = series("temp")
     bad_sg = alerts.get("conflicting_or_invalid_sg", [])
     gravity = _trend(sg)
     stability = _stability(sg, bad_sg, report)
@@ -200,13 +199,11 @@ def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) ->
     for (t, a), (u, b) in pairwise(sg):
         if u - t > report.max_gap_hours * HOUR:
             alerts["sg_gap"].append(u)
-        if round(b - a, 8) > 0.003:
+        delta = round(b - a, 8)
+        if delta > 0.003:
             alerts["sg_rise"].append(u)
-        if u - t <= HOUR and round(abs(b - a), 8) >= 0.010:
+        if u - t <= HOUR and abs(delta) >= 0.010:
             alerts["sg_jump"].append(u)
-    for (t, a), (u, b) in pairwise(temp):
-        if u - t <= HOUR and abs(b - a) >= 3:
-            alerts["temperature_jump"].append(u)
     if stability.reason == "stale":
         alerts["stale_sg"].append(sg[-1][0])
     attenuation = delta = None
@@ -217,13 +214,21 @@ def _stream(key: tuple, rows: list[BatchReading], report: FermentationReport) ->
             alerts["sg_above_measured_og"].append(gravity.latest_ms)
     if gravity and report.target_fg is not None:
         delta = round(gravity.latest - report.target_fg, 6)
+    # Release each metric before allocating the next full time series.
+    del sg
+    temp = series("temp")
+    for (t, a), (u, b) in pairwise(temp):
+        if u - t <= HOUR and round(abs(b - a), 8) >= 3:
+            alerts["temperature_jump"].append(u)
+    temperature = _trend(temp)
+    del temp
     return Stream(
         reading_type=key[0],
         source_field=key[1],
         source=key[2],
         readings=len(rows),
         gravity=gravity,
-        temperature_c=_trend(temp),
+        temperature_c=temperature,
         ph=_trend(series("ph")),
         apparent_attenuation_pct=attenuation,
         sg_above_target=delta,
@@ -277,8 +282,7 @@ def analyze(
     groups = defaultdict(list)
     for row in rows:
         groups[source_key(row)].append(row)
-    report.streams = [
-        _stream(key, sorted(group, key=lambda row: row.time), report)
-        for key, group in groups.items()
-    ]
+    for key, group in groups.items():
+        group.sort(key=lambda row: row.time)
+        report.streams.append(_stream(key, group, report))
     return report

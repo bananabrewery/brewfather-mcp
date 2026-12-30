@@ -286,7 +286,6 @@ async def estimate(
                 if item.amount and item.amount > 0
             ),
             positive_only=False,
-            analysis=True,
         )
     lines = []
     totals = dict.fromkeys(InventoryCategory, Decimal(0))
@@ -380,7 +379,7 @@ async def substitutes(
     if not item.amount or item.amount < 0 or not original.unit:
         raise InvalidData("The addition needs a positive amount and unit")
     stock = await InventorySnapshot.load(
-        client, [category], positive_only=False, analysis=True
+        client, [category], positive_only=False
     )
     match = stock.index.match(category, item)
     listed = _names(item.substitutes)

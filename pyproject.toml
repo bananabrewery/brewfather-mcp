@@ -23,6 +23,16 @@ dependencies = [
 [project.scripts]
 brewfather-mcp = "brewfather_mcp.main:main"
 
+[tool.uv]
+# Keep non-editable installs current when only package sources have changed.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "src/brewfather_mcp/**/*.py" },
+    { file = "README.md" },
+    { file = "LICENSE" },
+    { file = "NOTICE" },
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",

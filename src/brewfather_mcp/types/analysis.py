@@ -1,40 +1,35 @@
 """Small v2 projections shared between analysis tools."""
 
-from decimal import Decimal
-from typing import Annotated
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..ingredients import Ingredient, RecipeNeeds
-from .base import Measurement
+from .base import Measurement, Quantity
 from .inventory import InventoryCategory
 from .recipe import RecipeStyleDetail
-
-Number = Annotated[Decimal, Field(allow_inf_nan=False)]
 
 
 class Addition(Ingredient):
     # Report negative amounts as data issues without allowing them into planning.
-    amount: Number | None = None
+    amount: Quantity | None = None
     use: str | None = None
-    time: Number | None = None
+    time: Quantity | None = None
     time_unit: str | None = Field(default=None, alias="timeUnit")
     time_is_days: bool | None = Field(default=None, alias="timeIsDays")
-    temp: Number | None = None
-    alpha: Number | None = None
+    temp: Quantity | None = None
+    alpha: Quantity | None = None
     cost: object = Field(default=None, alias="costPerAmount")
     substitutes: str | list[str] | None = None
 
 
 class AnalysisRecipe(RecipeNeeds):
-    batch_size: Number | None = Field(default=None, alias="batchSize")
-    boil_time: Number | None = Field(default=None, alias="boilTime")
-    efficiency: Number | None = None
-    og: Number | None = None
-    fg: Number | None = None
-    abv: Number | None = None
-    ibu: Number | None = None
-    color: Number | None = None
+    batch_size: Quantity | None = Field(default=None, alias="batchSize")
+    boil_time: Quantity | None = Field(default=None, alias="boilTime")
+    efficiency: Quantity | None = None
+    og: Quantity | None = None
+    fg: Quantity | None = None
+    abv: Quantity | None = None
+    ibu: Quantity | None = None
+    color: Quantity | None = None
     style: RecipeStyleDetail | None = None
     fermentables: list[Addition] = Field(default_factory=list)
     hops: list[Addition] = Field(default_factory=list)
