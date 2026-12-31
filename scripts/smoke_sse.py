@@ -10,25 +10,36 @@ import tomllib
 from pathlib import Path
 
 from mcp import ClientSession
+from mcp.client import Client
 from mcp.client.sse import sse_client
 
 
+async def check_tools(session):
+    tools = (await session.list_tools()).tools
+    assert len(tools) == 31
+    structured = [tool for tool in tools if tool.output_schema]
+    assert len(structured) == 13
+    assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
+    assert len((await session.list_prompts()).prompts) == 5
+    prompt = await session.get_prompt("plan_brew_day", {"recipe_id": "test"})
+    assert "check_recipe_inventory" in prompt.messages[-1].content.text
+    result = await session.call_tool("list_inventory_categories", {})
+    assert not result.is_error and "Fermentables" in result.content[0].text
+
+
 async def check(version):
-    async with asyncio.timeout(60), sse_client("http://127.0.0.1:8765/sse") as streams:
-        async with ClientSession(*streams) as session:
-            info = (await session.initialize()).server_info
-            assert info.version == version
-            tools = (await session.list_tools()).tools
-            assert len(tools) == 31
-            structured = [tool for tool in tools if tool.output_schema]
-            assert len(structured) == 13
-            assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
-            assert len((await session.list_prompts()).prompts) == 5
-            prompt = await session.get_prompt("plan_brew_day", {"recipe_id": "test"})
-            assert "check_recipe_inventory" in prompt.messages[-1].content.text
-            result = await session.call_tool("list_inventory_categories", {})
-            assert not result.is_error and "Fermentables" in result.content[0].text
-            print("SSE initialization, tool discovery and local tool call passed.")
+    async with asyncio.timeout(60):
+        async with sse_client("http://127.0.0.1:8765/sse") as streams, ClientSession(*streams) as sse:
+            assert (await sse.initialize()).server_info.version == version
+            await check_tools(sse)
+            for mode in ("auto", "legacy"):
+                async with Client("http://127.0.0.1:8765/mcp", mode=mode) as http:
+                    await check_tools(http)
+                    if mode == "legacy":
+                        assert http.session.initialize_result.server_info.version == version
+            # The original SSE connection must still work after closing both HTTP clients.
+            assert len((await sse.list_tools()).tools) == 31
+            print("SSE and Streamable HTTP discovery, prompts and local tool calls passed.")
 
 
 def main():

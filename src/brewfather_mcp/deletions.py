@@ -5,6 +5,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from enum import StrEnum
+from hashlib import sha256
 
 from httpx import HTTPStatusError
 from mcp.server.mcpserver import Context, MCPServer
@@ -32,24 +33,31 @@ class PendingDeletion:
     url: str
     token: str
     expires_at: float
-    snapshot: str
+    snapshot: bytes
 
     def check_expiry(self) -> None:
         if time.monotonic() >= self.expires_at:
             raise InvalidData("Deletion confirmation expired. Preview again.")
 
 
-def _snapshot_json(record: dict) -> str:
+def _snapshot_digest(record: dict) -> bytes:
     # Python considers True == 1 and False == 0, even in nested dictionaries.
     # Preserve JSON types while ignoring changes in object key order.
-    return json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(canonical.encode()).digest()
 
 
 class DeletionSession:
     def __init__(self, client: BrewfatherClient):
+        self.client = client
         self.transport = client.transport
         self._preview_number = 0
         self._pending: PendingDeletion | None = None
+
+    def invalidate(self) -> None:
+        """Cancel pending previews and any confirmation still waiting for its recheck."""
+        self._pending = None
+        self._preview_number += 1
 
     async def _snapshot(self, url: str, resource_id: str) -> dict:
         response = await self.transport.request("GET", url)
@@ -69,15 +77,14 @@ class DeletionSession:
         resource = Resource(resource)
         url = detail_url(resource, resource_id)
         if confirm is False and confirmation_token is None:
-            self._pending = None
-            self._preview_number += 1
+            self.invalidate()
             number = self._preview_number
             record = await self._snapshot(url, resource_id)
             if number != self._preview_number:
                 raise InvalidData("This preview was superseded by another request.")
             token = secrets.token_urlsafe(24)
             self._pending = PendingDeletion(
-                url, token, time.monotonic() + CONFIRMATION_SECONDS, _snapshot_json(record)
+                url, token, time.monotonic() + CONFIRMATION_SECONDS, _snapshot_digest(record)
             )
             fields = ("name", "batchNo", "status", "type", "inventory", "unit", "supplier", "year")
             preview = {key: record[key] for key in fields if key in record}
@@ -109,11 +116,16 @@ class DeletionSession:
         # Consume before the first await so parallel requests and retries cannot reuse it.
         self._pending = None
         number = self._preview_number
+        async with self.client.edit_lock(url):
+            return await self._confirm(resource, resource_id, pending, number)
+
+    async def _confirm(self, resource: Resource, resource_id: str, pending: PendingDeletion, number: int) -> dict:
+        url = pending.url
         pending.check_expiry()
         current = await self._snapshot(url, resource_id)
         if number != self._preview_number:
-            raise InvalidData("Deletion superseded by a new preview during the recheck.")
-        if _snapshot_json(current) != pending.snapshot:
+            raise InvalidData("Deletion superseded by a new preview or expired session.")
+        if _snapshot_digest(current) != pending.snapshot:
             raise InvalidData("Resource changed since preview. Deletion cancelled. Preview again.")
         pending.check_expiry()
         try:
@@ -145,8 +157,14 @@ def register_delete_tools(app: MCPServer, mode: AccessMode) -> None:
         )
 
         async def execute(ctx: Context, target_id: str, confirm: bool, token: str | None) -> str:
-            session = ctx.request_context.lifespan_context["deletions"]
-            result = await session.run(resource, target_id, confirm, token)
+            request = ctx.request_context.request
+            if request is None or request.url.path.startswith("/messages/"):
+                # stdio, in-process and SSE each have a connection-local lifespan.
+                session = ctx.request_context.lifespan_context["deletions"]
+                result = await session.run(resource, target_id, confirm, token)
+            else:
+                # Never fall back to shared lifespan state for Streamable HTTP.
+                result = await request.state.deletion_sessions.run(ctx, resource, target_id, confirm, token)
             return json.dumps(result, ensure_ascii=False)
 
         # Match the ID argument used by the existing edit tools.

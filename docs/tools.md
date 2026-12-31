@@ -291,7 +291,7 @@ Keep `BREWFATHER_MCP_MODE=readwrite` to disable deletion. To enable it, set `BRE
 **Require manual approval in your MCP client for every confirmation call.** The server checks that the same session obtained a preview. It cannot verify who approved the second call. Delete tools remove an entire record. To mark an ingredient as out of stock, set `inventory_amount` to zero instead.
 
 1. Call the tool with the ID alone. For example, preview a recipe with `delete_recipe` and `{"recipe_id":"your-recipe-id"}`. The result includes `status: confirmation_required`, a preview and a single-use token. Nothing has been deleted.
-2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token and cancels an older confirmation still waiting for its recheck. A DELETE already sent cannot be recalled. Disconnecting or waiting five minutes also invalidates it.
+2. Check the type, ID and name with the user. To cancel, stop here. A new preview replaces the previous token and cancels an older confirmation still waiting for its recheck. A DELETE already sent cannot be recalled. The token expires after five minutes. Over Streamable HTTP, preserve the [session ID or preview cookie](architecture.md#sdk-and-session-lifetime) for the next call.
 3. Only after explicit user approval, call the same tool in the same MCP session with the same ID and the returned token.
 
 ```json

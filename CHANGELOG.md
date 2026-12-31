@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 (2026-12-31)
+
+### Streamable HTTP
+
+- Added Streamable HTTP at `/mcp` on the same port as SSE. Existing `/sse` and stdio configurations still work. [Deletion confirmations](docs/architecture.md#sdk-and-session-lifetime) are isolated by MCP session or preview cookie.
+- Python distributions now include the HTTP runner as `brewfather-mcp-http`. The existing source and stdio commands still work.
+- Streamable HTTP calls reuse the outbound connection pool across ASGI tasks. The server filters sensitive SDK transport logs.
+- Updates and confirmed deletions of the same record now run in sequence within one process. Edits to different recipes can run concurrently.
+- The deletion registry cancels pending rechecks on eviction and gives users five minutes after the preview read to confirm. Pending snapshots use fixed-size digests.
+- Docker builds now support owner-only source files in local checkouts.
+
+#### Upgrade to 1.2.0
+
+Keep your `.env` and your current permission mode. For Docker, use the [1.2.0 Compose file](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.2.0/docker-compose.yaml) and run `docker compose pull` followed by `docker compose up -d`. For a source checkout, switch to `v1.2.0` and run `uv sync --locked` or `docker compose up -d --build`.
+
+Reconnect the client and [check the connection](README.md#check-the-connection). To switch from SSE to Streamable HTTP, change the client transport and replace `/sse` with `/mcp` on the same port. Start any pending deletion previews again. To roll back, restore the 1.1.0 image or checkout and use SSE or stdio.
+
 ## 1.1.0 (2026-12-30)
 
 ### MCP 2.x migration
@@ -8,7 +25,7 @@ Version **1.1.0** upgrades the MCP Python SDK from 1.30.0 to 2.4.1. Brewfather R
 
 | What to check | Expected behavior |
 | --- | --- |
-| Connections | Existing stdio commands and HTTP/SSE addresses work. Select SSE at `/sse`. [Streamable HTTP remains disabled](docs/architecture.md#sdk-and-session-lifetime). |
+| Connections | Existing stdio commands and HTTP/SSE addresses work. Select SSE at `/sse`. Version 1.1.0 did not expose `/mcp`. |
 | Discovery | 31 tools in `readonly`, 46 in `readwrite`, 52 in `full`. Five prompts are available in every mode. All 31 read tools advertise `readOnlyHint`. |
 | Automation | The 13 structured tools retain their JSON and text outputs. Match tools and arguments by name because the SDK omits generated schema titles. The server reports the application version in `serverInfo.version`. |
 | Input validation | Send integer limits, JSON booleans and calendar dates as `YYYY-MM-DD`. Stock quantities accept finite numbers and decimal strings. Remove digit separators and unit suffixes. |

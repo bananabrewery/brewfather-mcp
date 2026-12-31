@@ -112,16 +112,19 @@ class BrewfatherTransport:
                 self._client.reset(token)
 
     @contextmanager
-    def tool_call(self):
+    def tool_call(self, pool: httpx.AsyncClient | None = None):
         # asyncio tasks inherit a reference to the same counter. Never reset
         # an outer allowance when a tool calls another tool.
         if self._budget.get() is not None:
             yield
             return
         token = self._budget.set(_Budget(self.request_budget))
+        binding = self._client.set(pool) if pool is not None else None
         try:
             yield
         finally:
+            if binding is not None:
+                self._client.reset(binding)
             self._budget.reset(token)
 
     def _reserve(self):

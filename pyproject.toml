@@ -5,7 +5,7 @@ build-backend = "uv_build"
 
 [project]
 name = "brewfather_mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "MCP server for Brewfather recipes, inventory planning, batch tracking and fermentation analysis"
 readme = "README.md"
 license = "Apache-2.0"
@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 brewfather-mcp = "brewfather_mcp.main:main"
+brewfather-mcp-http = "brewfather_mcp.http_runner:main"
 
 [tool.uv]
 # Keep non-editable installs current when only package sources have changed.

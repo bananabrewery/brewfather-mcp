@@ -237,3 +237,55 @@ async def test_preview_detects_json_type_change(client, respx_mock):
     with pytest.raises(ValueError, match="changed"):
         await session.run(Resource.RECIPE, "r", True, preview["confirmation_token"])
     assert not delete.called
+
+
+async def test_update_finishes_before_delete_recheck(client, respx_mock):
+    started, release = asyncio.Event(), asyncio.Event()
+    url = f"{BASE_URL}/recipes/r"
+    record = {"_id": "r", "name": "Original"}
+
+    async def update(request):
+        started.set()
+        await release.wait()
+        record["name"] = "Updated"
+        return httpx.Response(200, text="Updated")
+
+    respx_mock.get(url).mock(side_effect=lambda request: httpx.Response(200, json=record))
+    respx_mock.patch(url).mock(side_effect=update)
+    delete = respx_mock.delete(url).respond(200, text="Deleted")
+    session = DeletionSession(client)
+    args = await session.run(Resource.RECIPE, "r")
+    async with asyncio.timeout(5):
+        edit = asyncio.create_task(client.update_recipe("r", {"name": "Updated"}))
+        await started.wait()
+        confirmation = asyncio.create_task(session.run(Resource.RECIPE, "r", True, args["confirmation_token"]))
+        await asyncio.sleep(0)
+        release.set()
+        await edit
+        with pytest.raises(ValueError, match="changed"):
+            await confirmation
+    assert not delete.called
+
+
+@pytest.mark.parametrize("resource", [Resource.RECIPE, Resource.BATCH, Resource.HOP])
+async def test_edits_wait_for_same_record_only(client, resource, respx_mock):
+    base = f"{BASE_URL}/{resource}"
+    for record_id in ["r", "other"]:
+        respx_mock.patch(f"{base}/{record_id}").respond(200, text="Updated")
+
+    async def update(record_id):
+        if resource == Resource.RECIPE:
+            await client.update_recipe(record_id, {"name": "New"})
+        elif resource == Resource.BATCH:
+            await client.update_batch_detail(record_id, {"status": "Completed"})
+        else:
+            await client.update_hop_inventory(record_id, 5)
+
+    async with asyncio.timeout(5):
+        async with client.edit_lock(f"{base}/r"):
+            waiting = asyncio.create_task(update("r"))
+            await asyncio.sleep(0)
+            await update("other")
+            assert not waiting.done()
+        await waiting
+    assert [call.request.url.path.rsplit("/", 1)[-1] for call in respx_mock.calls] == ["other", "r"]

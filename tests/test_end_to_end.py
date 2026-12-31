@@ -16,8 +16,7 @@ from mcp import StdioServerParameters
 from mcp.client import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-import http_runner
-from brewfather_mcp import main, server
+from brewfather_mcp import http_runner, main, server
 from brewfather_mcp.api import BASE_URL, BrewfatherClient
 from brewfather_mcp.transport import RateLimitError
 
@@ -33,7 +32,7 @@ def test_http_entry_point(monkeypatch):
     run = Mock()
     monkeypatch.setattr(http_runner.uvicorn, "run", run)
     monkeypatch.setattr(sys, "argv", ["http_runner.py"])
-    runpy.run_path(http_runner.__file__, run_name="__main__")
+    runpy.run_path("src/http_runner.py", run_name="__main__")
     assert run.call_args.kwargs["host"] == "127.0.0.1"
     assert run.call_args.kwargs["port"] == 8000
     assert not run.call_args.kwargs["access_log"]
@@ -52,6 +51,7 @@ async def test_sse_keeps_loopback_checks_inside_docker(monkeypatch):
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8765") as http:
         assert (await http.get("/sse", headers={"Host": "external.invalid"})).status_code == 421
         assert (await http.get("/sse", headers={"Origin": "https://external.invalid"})).status_code == 403
+        assert (await http.post("/messages/", json={}, headers={"Origin": "https://external.invalid"})).status_code == 403
 
 
 def test_stdio_debug(monkeypatch, capsys):

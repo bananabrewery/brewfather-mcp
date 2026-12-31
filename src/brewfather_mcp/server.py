@@ -77,8 +77,8 @@ brewfather_client = BrewfatherClient()
 
 @asynccontextmanager
 async def lifespan(app):
-    async with brewfather_client.transport.session():
-        yield {"deletions": DeletionSession(brewfather_client)}
+    async with brewfather_client.transport.session() as pool:
+        yield {"pool": pool, "deletions": DeletionSession(brewfather_client)}
 
 
 INVENTORY_TOOLS = {
@@ -139,7 +139,9 @@ class BrewfatherMCP(MCPServer):
             if isinstance(value, str) and value.strip() == "null" and fields[key].get("type") != "string":
                 raise ToolError(f"Use JSON null instead of the string 'null' for {key}")
         try:
-            with brewfather_client.transport.tool_call():
+            # ASGI request tasks do not inherit the lifespan task's ContextVars.
+            pool = context.request_context.lifespan_context["pool"] if context is not None else None
+            with brewfather_client.transport.tool_call(pool):
                 return await super().call_tool(name, arguments, context)
         except ToolError as exc:
             # Validation errors can embed entire records, including private notes.

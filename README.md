@@ -20,7 +20,7 @@ Try these questions in [read-only mode](#mcp-permissions). No stock or recipe ch
 
 ## Why choose this edition?
 
-Banana Brewery independently maintains this [fork of Brewfather’s MCP server](https://github.com/brewfather/brewfather-mcp). It keeps all 22 upstream tool names and adds **30 tools and four prompts**. Both projects support stdio and HTTP/SSE.
+Banana Brewery independently maintains this [fork of Brewfather’s MCP server](https://github.com/brewfather/brewfather-mcp). It keeps all 22 upstream tool names and adds **30 tools and four prompts**. This edition supports Streamable HTTP, SSE and stdio.
 
 | Capability | Brewfather fork | Banana Brewery |
 | --- | --- | --- |
@@ -66,14 +66,14 @@ git clone https://github.com/bananabrewery/brewfather-mcp.git
 cd brewfather-mcp
 ```
 
-**Upgrading from 1.0.x?** Version 1.1.0 uses the MCP Python SDK 2.4.1. Keep your `.env`, stdio command and SSE address. Follow the [upgrade and rollback guide](CHANGELOG.md#mcp-2x-migration) for your installation, then reconnect your client. For HTTP, select **SSE** with `/sse`. [Streamable HTTP](docs/architecture.md#sdk-and-session-lifetime) remains disabled.
+**Upgrading to 1.2.0?** Keep your `.env`, stdio command and SSE address. Follow the [upgrade and rollback guide](CHANGELOG.md#upgrade-to-120). To use Streamable HTTP, select it in your client and change the URL suffix from `/sse` to `/mcp` on the same port.
 
-**Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its SSE address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
+**Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its HTTP address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
 | Use case | Requirements | Client connection |
 | --- | --- | --- |
-| [Local development](#local-http-with-uv) | [uv](https://docs.astral.sh/uv/) | SSE at `http://127.0.0.1:8000/sse` |
-| [Background service](#docker-compose) | Docker with Compose v2 | SSE at `http://127.0.0.1:8765/sse` |
+| [Local development](#local-http-with-uv) | [uv](https://docs.astral.sh/uv/) | Streamable HTTP at `http://127.0.0.1:8000/mcp` or SSE at `/sse` |
+| [Background service](#docker-compose) | Docker with Compose v2 | Streamable HTTP at `http://127.0.0.1:8765/mcp` or SSE at `/sse` |
 | [Client-managed process](#stdio-with-a-desktop-client) | uv and an MCP client with stdio support | The client launches the server directly |
 
 ### Configure Brewfather
@@ -97,11 +97,11 @@ Complete these steps once for local HTTP, Docker Compose or stdio.
 
 This example starts with read access. The supplied `.env.example` and the server default to `readwrite`, so **change the mode to `readonly`** if you only want analysis. Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
-> **Keep HTTP access local.** The SSE endpoint has no client authentication. Any connected client can use the permissions granted to the configured Brewfather key. The commands below restrict access to the host machine.
+> **Keep HTTP access local.** Both HTTP endpoints accept connections without client authentication. Any connected client can use the permissions granted to the configured Brewfather key. The commands below restrict access to the host machine.
 
 ### MCP permissions
 
-`BREWFATHER_MCP_MODE` limits which tools are registered and which HTTP methods the server may send. It applies to stdio and SSE. The [Brewfather API key scopes](https://docs.brewfather.app/api#scopes) still apply.
+`BREWFATHER_MCP_MODE` limits which tools are registered and which HTTP methods the server may send. It applies to all three transports. The [Brewfather API key scopes](https://docs.brewfather.app/api#scopes) still apply.
 
 | Mode | Available tools | Behavior |
 | --- | ---: | --- |
@@ -109,13 +109,15 @@ This example starts with read access. The supplied `.env.example` and the server
 | `readwrite` (default) | 46 | Read data, create and edit recipes and ingredients, and update batches and stock. Deletion is blocked. |
 | `full` | 52 | Adds six [two-step deletion tools](docs/tools.md#deleting-a-record). |
 
+For deletion over Streamable HTTP, keep the same [session or HTTP cookies](docs/architecture.md#sdk-and-session-lifetime) between preview and confirmation.
+
 For all read tools, use `recipes.read`, `batches.read` and `inventory.read`. Grant `recipes.write` for recipe changes, `inventory.write` for ingredient and stock changes, and `batches.write` for batch updates. Copying recipes and appending ingredients also require `recipes.read`. Only enable delete scopes for resources you intend to delete. An invalid mode prevents startup.
 
 After changing the mode, restart the local process or run `docker compose up -d --force-recreate`. Reconnect your MCP client to refresh its tool list.
 
 ### Optional cache and request settings
 
-Existing `.env` files work unchanged. The defaults below apply to stdio and SSE. To override them, add the variables to `.env` and restart the process or recreate the Compose container.
+Existing `.env` files work unchanged. The defaults below apply to all three transports. To override them, add the variables to `.env` and restart the process or recreate the Compose container.
 
 | Variable | Default | Accepted values | Effect |
 | --- | ---: | --- | --- |
@@ -135,7 +137,9 @@ uv sync --locked
 uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
 ```
 
-Leave this terminal open. In your MCP client, choose **SSE** and enter `http://127.0.0.1:8000/sse`. [Check the connection](#check-the-connection) from another terminal.
+Leave this terminal open. Choose **Streamable HTTP** at `http://127.0.0.1:8000/mcp` or **SSE** at `http://127.0.0.1:8000/sse`. [Check the connection](#check-the-connection) from another terminal.
+
+If you installed the [1.2.0 wheel](https://github.com/bananabrewery/brewfather-mcp/releases/tag/v1.2.0), set the Brewfather environment variables and run `brewfather-mcp-http` for the same HTTP service. The `brewfather-mcp` command still uses stdio.
 
 Disconnect the client and press **Ctrl+C** to stop. The runner listens on loopback by default and gives open connections five seconds to finish on shutdown. Restart the server after changing the code or `.env`.
 
@@ -149,7 +153,7 @@ docker compose up -d
 docker compose ps
 ```
 
-The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. The tag `ghcr.io/bananabrewery/brewfather-mcp:1.1.0` pins this release. Tags `1.1`, `1` and `latest` follow newer stable releases in their respective series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
+The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. The tag `ghcr.io/bananabrewery/brewfather-mcp:1.2.0` pins this release. Tags `1.2`, `1` and `latest` follow newer stable releases in their respective series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
 
 **Building from a clone** uses the repository's `docker-compose.yaml` and `Dockerfile`. Use these commands for local development.
 
@@ -158,7 +162,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Choose **SSE** in your MCP client and enter `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback only. The process listens on all interfaces inside the container. Use the loopback URL above so the SDK accepts the HTTP Host and Origin. The container runs in the background with the `unless-stopped` restart policy.
+Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback only. The process listens on all interfaces inside the container. Use the loopback URL above so the SDK accepts the HTTP Host and Origin. The container runs in the background with the `unless-stopped` restart policy.
 
 | Task | Command |
 | --- | --- |
@@ -171,7 +175,18 @@ Choose **SSE** in your MCP client and enter `http://127.0.0.1:8765/sse`. Compose
 
 ### Check the connection
 
-Run the command for your mode in a second terminal.
+For **Streamable HTTP**, send an initialization request in a second terminal. Use port `8765` for Docker.
+
+```bash
+curl -i http://127.0.0.1:8000/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+```
+
+Expect HTTP `200` with `serverInfo` in the response. This handshake opens an isolated session. Your MCP client will establish its own.
+
+For **SSE**, run the command for your setup.
 
 ```bash
 # Local HTTP
@@ -236,14 +251,14 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 | --- | --- |
 | Missing credentials at startup | Check both values in the repository's `.env`. Restart the local process or recreate the container. |
 | Brewfather returns 401 or 403 | Verify the API User ID, key and permissions. Locally, exported shell variables take precedence over `.env`. |
-| Connection refused or 404 | Check the port, the `/sse` suffix and the SSE transport. For Docker, inspect `docker compose ps` and the logs. |
+| Connection refused or 404 | Match Streamable HTTP with `/mcp` and SSE with `/sse`. Check the port and image version. For Docker, inspect `docker compose ps` and the logs. |
 | Tool missing after an update | Rebuild Compose with `docker compose up -d --build` or restart the local runner. Reconnect the client and check its permission mode. |
 | Request budget exhausted | Check the number of recipe IDs, categories, pages and retries. See [request settings](#optional-cache-and-request-settings) before raising the limit. |
 | Historical gravity appears stale | Supply the historical `end_time` with its timezone and check the sensor interval against `max_gap_hours`. |
 | Port already in use | Change the local `--port` or the host port in Compose, e.g. `127.0.0.1:8766:8765`. Run `docker compose up -d` after editing Compose and update your client URL. |
 | Installation builds `cryptography` from source | Some platforms, including Intel Macs, may need a Rust toolchain, a C compiler and OpenSSL development files. Docker Compose is also supported. |
 | An editable install cannot import `brewfather_mcp` | Python can skip hidden `.pth` files on macOS. Use the source commands above, or `uv run --locked --no-editable brewfather-mcp` from the repository root for stdio. |
-| SSE rejects the Host or Origin | Connect directly via the documented loopback address. Avoid LAN addresses and custom proxy hostnames. |
+| HTTP rejects the Host or Origin | Connect directly via the documented loopback address. Avoid LAN addresses and custom proxy hostnames. |
 | Desktop client cannot start the process | Check both absolute paths and confirm the directory ends in `/src`. |
 
 ## Disclaimer

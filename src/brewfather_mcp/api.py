@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 
 import httpx
 from pydantic import RootModel, TypeAdapter
@@ -94,8 +95,11 @@ class BrewfatherClient:
             )
 
         self.transport = BrewfatherTransport(httpx.BasicAuth(user_id, api_key))
-        # Serialize recipe read/modify/write sequences across local MCP sessions.
-        self._recipe_edits = asyncio.Lock()
+        self._edits: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+    def edit_lock(self, url: str) -> asyncio.Lock:
+        """Serialize changes to one record across sessions, releasing unused locks."""
+        return self._edits.setdefault(url, asyncio.Lock())
 
     async def _make_request(self, url: str) -> bytes:
         response = await self.transport.request("GET", url)
@@ -253,7 +257,8 @@ class BrewfatherClient:
     async def update_inventory_item(self, category: InventoryCategory, item_id: str, changes: dict) -> None:
         payload = inventory_payload(changes, create=False)
         url = detail_url(f"inventory/{InventoryCategory(category)}", id=item_id)
-        await self._make_patch_request(url, payload)
+        async with self.edit_lock(url):
+            await self._make_patch_request(url, payload)
 
     # Inventory endpoints
     async def get_fermentables_list(
@@ -285,7 +290,8 @@ class BrewfatherClient:
         if not payload:
             raise InvalidData("No update parameters provided")
         url = detail_url("batches", id=id)
-        await self._make_patch_request(url, payload)
+        async with self.edit_lock(url):
+            await self._make_patch_request(url, payload)
 
     # Recipe endpoints
     async def get_recipes_list(
@@ -319,7 +325,7 @@ class BrewfatherClient:
         self.transport.require("PATCH")
         url = detail_url("recipes", id=recipe_id)
         patch, additions = recipe_update(changes or {}, append_ingredients or {}, replace_ingredients)
-        async with self._recipe_edits:
+        async with self.edit_lock(url):
             if additions:
                 original = await self._recipe_snapshot(recipe_id)
                 for key, items in additions.items():

@@ -4,7 +4,7 @@
 
 ## What happens during a tool call
 
-1. An MCP client starts the [stdio process](../src/brewfather_mcp/main.py) or connects to the local [SSE runner](../src/http_runner.py). Both use the same [`MCPServer` instance](../src/brewfather_mcp/server.py).
+1. An MCP client starts the [stdio process](../src/brewfather_mcp/main.py) or connects to the [HTTP runner](../src/brewfather_mcp/http_runner.py) over Streamable HTTP (`/mcp`) or SSE (`/sse`). All transports use the same [`MCPServer` instance](../src/brewfather_mcp/server.py).
 2. The server registers tools for the configured mode, checks argument names and validates inputs. Each call gets its own request budget.
 3. The [API client](../src/brewfather_mcp/api.py) chooses the fields and pages to request. The [transport](../src/brewfather_mcp/transport.py) checks HTTP permissions and limits, reuses connections within the session and sends requests to Brewfather over HTTPS.
 4. Pydantic models validate responses. Planning, recipe analysis, fermentation and history run locally. Thirteen read tools return structured data alongside JSON text. The [reference](tools.md) covers the text and JSON alternatives.
@@ -15,7 +15,11 @@
 
 The server uses the [MCP Python SDK 2.x](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/docs/migration.md). Python code uses snake_case attributes. Clients still receive the MCP wire fields `inputSchema`, `outputSchema`, `structuredContent` and `isError`. The SDK omits generated schema titles, so identify tools and arguments by name.
 
-Each stdio process or SSE connection has its own pending deletion. The SDK injects the request context into tools that need progress reporting or a confirmation. Reconnecting invalidates any pending confirmation. The HTTP runner exposes only SSE. With protocol revision `2026-07-28`, the SDK’s Streamable HTTP handler shares application state across independent requests. Enabling `/mcp` in full mode would require a separate way to bind confirmations to one client.
+The HTTP runner starts the SDK’s Streamable HTTP session manager once and serves the SSE routes on the same port. Each stdio process and SSE connection has its own lifespan. Streamable HTTP requests share one outbound HTTP pool. Each tool call binds that pool explicitly because the ASGI request tasks may run outside the startup task’s context. Each call retains its own request budget. The [HTTP deletion registry](../src/brewfather_mcp/http_sessions.py) isolates pending previews in `full` mode.
+
+- Clients using `initialize` must keep the SDK-issued `Mcp-Session-Id`. The SDK validates it before tool dispatch.
+- With protocol revision `2026-07-28`, each request is independent. A deletion preview sets a random, five-minute `HttpOnly`, `SameSite=Strict` cookie scoped to `/mcp`. Confirmation requires both the original cookie and the single-use token. Clients that discard cookies can use SSE or stdio for deletion. Other tools need no cookies.
+- The registry retains at most 128 clients and evicts expired entries on access. The five-minute confirmation window starts after the preview read. Eviction cancels a confirmation still waiting for its recheck. Losing a session, cookie or registry entry requires a new preview. Closing a TCP socket alone does not end an HTTP session.
 
 The server checks raw arguments before SDK conversion. It reports validation locations, HTTP status codes and [known application errors](../src/brewfather_mcp/errors.py) without passing through upstream exception messages. Invalid prompt arguments return `-32602` without logging their values. Keep private data out of application error messages.
 
@@ -37,8 +41,8 @@ The [query models](../src/brewfather_mcp/queries.py) encode cursor, field and so
 ## Permissions and privacy
 
 - The [local mode](../README.md#mcp-permissions) controls both the tool catalog and the HTTP methods the transport accepts. All 31 read tools advertise `readOnlyHint=true` and `destructiveHint=false`. These hints help clients display tools. The server independently enforces the local mode and Brewfather checks the API key scopes. Every client of the same process uses the same credentials.
-- Keep SSE on a trusted local machine. The HTTP service has no client authentication. The runner defaults to loopback and keeps SDK Host and Origin checks enabled. [Docker Compose](../docker-compose.yaml) publishes the port on loopback and runs the container without root privileges or Linux capabilities.
-- Access logs are disabled for the SSE runner. Tool validation errors omit raw inputs. [Debug capture](../CONTRIBUTING.md#local-response-capture) can store private responses on disk. Keep it off during routine use.
+- Keep both HTTP endpoints on a trusted local machine. The HTTP service has no client authentication. The runner defaults to loopback and keeps SDK Host and Origin checks enabled. [Docker Compose](../docker-compose.yaml) publishes the port on loopback and runs the container without root privileges or Linux capabilities.
+- The HTTP runner disables access logs and filters session messages and exception details from the SDK transport logs. Tool validation errors omit raw inputs. [Debug capture](../CONTRIBUTING.md#local-response-capture) can store private responses on disk. Keep it off during routine use.
 - State lives in memory. Restarting clears the cache, rate counters and pending confirmations. The upstream allowance still applies to the API key.
 
 ## HTTP limits
@@ -63,7 +67,7 @@ Sensor readings, tracker data, deletion previews and rechecks, and source reads 
 ## Write safeguards
 
 - [Write schemas](../src/brewfather_mcp/writes.py) omit protected metadata and enforce known field types. Explicit JSON `null` clears a batch measurement. Omitting it preserves the value. The string `"null"` is rejected for these arguments.
-- Recipe appends fetch the current lists and preserve existing entries. Recipe edits are serialized within one process. Another client or the Brewfather app can still change a record between a read and a write. Brewfather can ignore unsupported nested fields, so verify important edits with a fresh read.
-- [Deletion](../src/brewfather_mcp/deletions.py) binds one preview to one session, resource and record snapshot. A newer preview supersedes the older one. Confirmation consumes the token before the recheck. An expired token or a changed record stops the operation. The check and the DELETE are separate requests, and a DELETE already sent cannot be recalled.
+- Recipe appends fetch the current lists and preserve existing entries. Within one server process, edits and confirmed deletions of the same record share a lock. Other records can be edited concurrently. A separate process or the Brewfather app can still change a record between a read and a write. Brewfather can ignore unsupported nested fields, so verify important edits with a fresh read.
+- [Deletion](../src/brewfather_mcp/deletions.py) binds one preview to one session, resource and SHA-256 digest of the canonical JSON record. The pending confirmation stores only the digest for comparison, so its size is independent of the recipe or batch contents. A newer preview supersedes the older one. Confirmation consumes the token before the recheck. An expired token or a changed record stops the operation. The check and the DELETE are separate requests, and a DELETE already sent cannot be recalled.
 - A token establishes session continuity. The MCP client must obtain the user's approval. Follow the [confirmation workflow](tools.md#deleting-a-record).
 - Timeouts and unexpected success responses can leave the outcome uncertain. Check the record in Brewfather before repeating any write, especially an append, a creation or a signed stock change.

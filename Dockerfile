@@ -13,6 +13,9 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
 
 COPY LICENSE NOTICE ./
 COPY src/ src/
+# Local checkouts can have owner-only files. Keep them root-owned and
+# readable by the runtime user, including the version metadata.
+RUN chmod -R a+rX src pyproject.toml LICENSE NOTICE
 USER 10001:10001
 EXPOSE 8765
 

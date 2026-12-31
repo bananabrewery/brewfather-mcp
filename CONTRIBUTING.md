@@ -38,7 +38,7 @@ The [configuration](.gitleaks.toml) extends the default rules with checks for Br
 
 ## Verification
 
-Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. The suite exercises the SDK’s automatic negotiation and legacy initialization over stdio and in memory. It checks all three permission modes, wire field names, structured results and deletion confirmation isolation. See [SDK and session lifetime](docs/architecture.md#sdk-and-session-lifetime) before changing transports.
+Run the following checks from the repository root. Tests set dummy credentials, disable loading `.env` and use synthetic Brewfather responses. The suite exercises the SDK’s automatic negotiation and legacy initialization over Streamable HTTP, over stdio and in memory. It checks all three permission modes, wire field names, structured results and deletion confirmation isolation. See [SDK and session lifetime](docs/architecture.md#sdk-and-session-lifetime) before changing transports.
 
 ```bash
 uv sync --locked
@@ -51,7 +51,7 @@ uv audit --locked
 
 CI requires 100% statement and branch coverage under `src/`. Tests check the tool counts in each permission mode against the README and validate the JSON examples in the tool reference. Add tests for both valid inputs and rejected values when changing a schema. Coverage alone cannot verify every combination of inputs.
 
-The audit needs internet access to check published advisories. CI also checks Compose and starts an isolated SSE server in Docker. To repeat the Docker check locally without publishing ports, run the following commands.
+The audit needs internet access to check published advisories. CI also checks Compose and tests Streamable HTTP and SSE on one isolated Docker server. To repeat the Docker check locally without publishing ports, run the following commands.
 
 ```bash
 docker build -t brewfather-mcp:ci .
@@ -75,7 +75,7 @@ Each captured GET response gets its own file under `debug/`, including separate 
 ## Pull requests and releases
 
 - Keep changes focused. Explain the behavior change and list the checks you ran. Update the [changelog](CHANGELOG.md) for user-visible changes.
-- If the tool catalog changes, update the reference examples, [mode counts](README.md#mcp-permissions) and [SSE smoke test](scripts/smoke_sse.py). Keep examples safe to validate without calling Brewfather.
+- If the tool catalog changes, update the reference examples, [mode counts](README.md#mcp-permissions) and [HTTP smoke test](scripts/smoke_sse.py). Keep examples safe to validate without calling Brewfather.
 - Before a release, check the version in `pyproject.toml`, the lockfile and the changelog. Verify hosted CI on the intended revision and review open issues, pull requests and dependency alerts.
 - For manual validation, compare a saved recipe and stock quantities with the app, check optional prices and dates, and inspect a known sensor stream. Reconnect clients after deployment and [check the connection](README.md#check-the-connection). Keep production smoke tests read-only.
 
@@ -88,7 +88,7 @@ git tag -a v1.2.3 -m "Brewfather MCP v1.2.3"
 git push origin refs/tags/v1.2.3
 ```
 
-The workflow checks the tagged sources, builds the Python wheel and source distribution, and runs an isolated SSE smoke test on native AMD64 and ARM64 runners. It publishes the tested digests to GHCR using the job's temporary GitHub token. The full image version is pinned. Rolling tags follow the highest stable Git version in each minor series, major series and overall. Pre-release tags are unsupported.
+The workflow checks the tagged sources, builds the Python wheel and source distribution, and runs an isolated Streamable HTTP and SSE smoke test on native AMD64 and ARM64 runners. It publishes the tested digests to GHCR using the job's temporary GitHub token. The full image version is pinned. Rolling tags follow the highest stable Git version in each minor series, major series and overall. Pre-release tags are unsupported.
 
 GitHub releases include both Python packages, `SHA256SUMS`, a standalone `docker-compose.yaml` and `env.example` (the tagged `.env.example`). The standalone Compose file uses GHCR. The repository copy continues to build locally. For the first publication, verify the package's [visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and test an anonymous pull.
 
