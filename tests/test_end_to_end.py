@@ -43,6 +43,7 @@ def test_http_entry_point(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_sse_keeps_loopback_checks_inside_docker(monkeypatch):
+    monkeypatch.setenv("BREWFATHER_MCP_PUBLISHED_IP", "127.0.0.1")
     run = Mock()
     monkeypatch.setattr(http_runner.uvicorn, "run", run)
     http_runner.run_http_server(host="0.0.0.0", port=8765)

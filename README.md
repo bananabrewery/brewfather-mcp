@@ -2,7 +2,7 @@
 
 **Plan your next brew, price the ingredients and learn from your last batch.** Connect your AI assistant to Brewfather through the Model Context Protocol (MCP). The server does the calculations using your saved recipes, inventory and measurements.
 
-[Quick start](#quick-start) · [Docker](#docker-compose) · [Desktop setup](#stdio-with-a-desktop-client) · [Examples](docs/examples.md) · [All tools](docs/tools.md) · [Full comparison](CHANGELOG.md#what-this-edition-adds) · [Verification](CONTRIBUTING.md#verification)
+[Quick start](#quick-start) · [Docker](#docker-compose) · [Synology NAS](docs/synology.md) · [Desktop setup](#stdio-with-a-desktop-client) · [Examples](docs/examples.md) · [All tools](docs/tools.md) · [Full comparison](CHANGELOG.md#what-this-edition-adds) · [Verification](CONTRIBUTING.md#verification)
 
 > **“I want to brew my IPA and pale ale this weekend. What do I need to buy?”**
 >
@@ -29,7 +29,7 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 | Recipes | List and inspect recipes | Compare, diagnose, scale, cost, suggest substitutions, create, copy and edit |
 | Batches | Track brew day, update measurements and summarize readings | Filter raw readings, assess stability by device, compare batches and track performance over time |
 | Permissions | Brewfather API key scopes | API scopes plus a local permission ceiling and two-step deletion in full mode |
-| Running the server | Python with uv or uvx | Python with uv or a [Docker Compose setup](#docker-compose) bound to localhost |
+| Running the server | Python with uv or uvx | Python with uv or a [Docker Compose setup](#docker-compose) bound to localhost by default, with optional authenticated LAN access |
 
 **44 API calls down to 4 for a 40-item inventory.** With 10 items in each of four categories, the [original summary](https://github.com/brewfather/brewfather-mcp/blob/cc9188a471ba300d29a28917b5885cbad6940a4a/src/brewfather_mcp/inventory.py) makes 4 list requests plus 40 detail requests. This edition requests the fields it needs on each page. The [same example takes 4 requests](docs/performance.md#inventory-requests) with an empty cache.
 
@@ -43,6 +43,8 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 > **Use this MCP server at your own risk.** An AI assistant can change or delete real Brewfather data if you grant it access. Start with [`readonly`](#mcp-permissions), back up your data before enabling writes and review each proposed change. See the [disclaimer](#disclaimer).
 
 You need a Brewfather account with API access and an MCP client. Choose one of the following setups and run the remaining commands in the directory you create.
+
+**Deploying on a NAS?** Follow the [Synology and Bearer authentication guide](docs/synology.md). The 1.2.0 image lacks these settings. Build this branch or import a matching 1.2.1 image.
 
 **Docker Compose with the prebuilt image** requires Docker with Compose v2. From **Assets** in the [latest release](https://github.com/bananabrewery/brewfather-mcp/releases/latest), download these two files into the same empty directory.
 
@@ -97,7 +99,7 @@ Complete these steps once for local HTTP, Docker Compose or stdio.
 
 This example starts with read access. The supplied `.env.example` and the server default to `readwrite`, so **change the mode to `readonly`** if you only want analysis. Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
-> **Keep HTTP access local.** Both HTTP endpoints accept connections without client authentication. Any connected client can use the permissions granted to the configured Brewfather key. The commands below restrict access to the host machine.
+> **HTTP defaults to localhost.** Set `BREWFATHER_MCP_BEARER_TOKEN` to require authentication on every HTTP request. Non-loopback bindings, hosts or origins require a token. Use [HTTPS and the NAS setup guide](docs/synology.md) for network access. All clients share the configured Brewfather account.
 
 ### MCP permissions
 
@@ -162,7 +164,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback only. The process listens on all interfaces inside the container. Use the loopback URL above so the SDK accepts the HTTP Host and Origin. The container runs in the background with the `unless-stopped` restart policy.
+Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback by default. The process listens on all interfaces inside the container. For a LAN address or reverse proxy, configure [the binding, token and allowed headers](docs/synology.md). The container runs in the background with the `unless-stopped` restart policy.
 
 | Task | Command |
 | --- | --- |
@@ -174,6 +176,8 @@ Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://
 | Stop and remove the container and Compose network | `docker compose down` |
 
 ### Check the connection
+
+With a token configured, follow the [authenticated connection check](docs/synology.md#check-the-connection). The examples below use the default local configuration.
 
 For **Streamable HTTP**, send an initialization request in a second terminal. Use port `8765` for Docker.
 
@@ -258,7 +262,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 | Port already in use | Change the local `--port` or the host port in Compose, e.g. `127.0.0.1:8766:8765`. Run `docker compose up -d` after editing Compose and update your client URL. |
 | Installation builds `cryptography` from source | Some platforms, including Intel Macs, may need a Rust toolchain, a C compiler and OpenSSL development files. Docker Compose is also supported. |
 | An editable install cannot import `brewfather_mcp` | Python can skip hidden `.pth` files on macOS. Use the source commands above, or `uv run --locked --no-editable brewfather-mcp` from the repository root for stdio. |
-| HTTP rejects the Host or Origin | Connect directly via the documented loopback address. Avoid LAN addresses and custom proxy hostnames. |
+| HTTP rejects the Host or Origin | Use the default loopback URL or check the [allowed hosts and origins](docs/synology.md#client-configuration). |
 | Desktop client cannot start the process | Check both absolute paths and confirm the directory ends in `/src`. |
 
 ## Disclaimer

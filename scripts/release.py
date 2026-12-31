@@ -53,7 +53,7 @@ def compose(source, image):
 
 def assets(source, output, image):
     text = (source / ".env.example").read_text()
-    for name in ("BREWFATHER_API_USER_ID", "BREWFATHER_API_KEY"):
+    for name in ("BREWFATHER_API_USER_ID", "BREWFATHER_API_KEY", "BREWFATHER_MCP_BEARER_TOKEN"):
         # Ship only the canonical empty placeholder. Dotenv and Compose
         # accept other forms, including quoted names and export prefixes.
         mentions = [line for line in text.splitlines() if name in line]

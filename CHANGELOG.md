@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 (unreleased)
+
+- Added [Synology NAS and reverse proxy support](docs/synology.md) with configurable HTTP bindings, allowed hosts and exact origins. Compose continues to publish on loopback by default.
+- Added shared Bearer authentication for Streamable HTTP, SSE and the SSE message endpoint. Non-local configurations require a separate token. Existing local clients and stdio work unchanged with default settings.
+- Release packaging now checks the token placeholder. Docker verification exercises both HTTP transports with authentication.
+
 ## 1.2.0 (2026-12-31)
 
 ### Streamable HTTP

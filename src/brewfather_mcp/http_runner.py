@@ -5,7 +5,10 @@ import argparse
 import logging
 
 import uvicorn
+from dotenv import load_dotenv
 from starlette.applications import Starlette
+
+from brewfather_mcp.http_security import BearerAuth, HTTPSettings
 
 
 def _private_transport_log(record: logging.LogRecord) -> bool:
@@ -18,7 +21,7 @@ def _private_transport_log(record: logging.LogRecord) -> bool:
     return True
 
 
-def create_app() -> Starlette:
+def create_app(settings: HTTPSettings | None = None) -> Starlette:
     from brewfather_mcp.http_sessions import HTTPDeletionSessions
     from brewfather_mcp.server import brewfather_client, mcp
 
@@ -29,21 +32,24 @@ def create_app() -> Starlette:
 
     # Keep the Streamable HTTP app's lifespan so the SDK starts and stops
     # its session manager. SSE owns its lifespan per connection.
-    app = mcp.streamable_http_app()
-    app.routes.extend(mcp.sse_app().routes)
+    settings = settings or HTTPSettings.from_env()
+    app = mcp.streamable_http_app(transport_security=settings.security)
+    app.routes.extend(mcp.sse_app(transport_security=settings.security).routes)
     if brewfather_client.transport.mode.allows("DELETE"):
         app.add_middleware(HTTPDeletionSessions, client=brewfather_client)
+    if settings.token:
+        app.add_middleware(BearerAuth, settings=settings)
     return app
 
 
 def run_http_server(
-    host: str = "127.0.0.1", port: int = 8000, log_level: str = "INFO"
+    host: str | None = None, port: int = 8000, log_level: str = "INFO"
 ) -> None:
-    # Keep the SDK's loopback Host/Origin checks even when Docker listens on
-    # all interfaces inside its network namespace. SSE URLs contain session IDs.
+    load_dotenv()
+    settings = HTTPSettings.from_env(host)
     uvicorn.run(
-        create_app(),
-        host=host,
+        create_app(settings),
+        host=settings.host,
         port=port,
         log_level=log_level.lower(),
         access_log=False,
@@ -54,7 +60,7 @@ def run_http_server(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--host", default="127.0.0.1", help="Bind address (default 127.0.0.1)"
+        "--host", help="Override BREWFATHER_MCP_BIND_IP (default 127.0.0.1)"
     )
     parser.add_argument(
         "--port", type=int, default=8000, help="Local port (default 8000)"

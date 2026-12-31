@@ -28,7 +28,9 @@ def test_compose_assets(tmp_path):
     release.assets(ROOT, tmp_path, image)
     text = (tmp_path / "docker-compose.yaml").read_text()
     assert f"image: {image}\n" in text
-    assert "build:" not in text and "127.0.0.1:8765:8765" in text
+    binding = "${BREWFATHER_MCP_BIND_IP:-127.0.0.1}"
+    assert "build:" not in text and f"{binding}:8765:8765" in text
+    assert f'BREWFATHER_MCP_PUBLISHED_IP: "{binding}"' in text
     assert "cap_drop:" in text and "no-new-privileges:true" in text
     assert (tmp_path / "env.example").read_bytes() == (ROOT / ".env.example").read_bytes()
     with pytest.raises(ValueError):
@@ -48,11 +50,12 @@ def test_nonempty_credentials_stop_publication(tmp_path):
     "'BREWFATHER_API_KEY'=test",
     "BREWFATHER_API_KEY: test",
     "# BREWFATHER_API_KEY=test",
+    "BREWFATHER_MCP_BEARER_TOKEN=test",
 ])
 def test_hidden_duplicate_stops_release(tmp_path, line):
     template = (ROOT / ".env.example").read_text()
     (tmp_path / ".env.example").write_text(f"{template}\n{line}\n")
-    with pytest.raises(ValueError, match="API_KEY"):
+    with pytest.raises(ValueError, match="API_KEY|BEARER_TOKEN"):
         release.assets(tmp_path, tmp_path, "image")
     assert not (tmp_path / "env.example").exists()
 

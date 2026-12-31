@@ -9,13 +9,15 @@ services:
     restart: unless-stopped
 
     ports:
-      - "127.0.0.1:8765:8765"
+      - "${BREWFATHER_MCP_BIND_IP:-127.0.0.1}:8765:8765"
 
     env_file:
       - .env
 
     environment:
       TZ: Europe/Madrid
+      # Use the same resolved address for port publishing and the auth policy.
+      BREWFATHER_MCP_PUBLISHED_IP: "${BREWFATHER_MCP_BIND_IP:-127.0.0.1}"
 
     init: true
 
