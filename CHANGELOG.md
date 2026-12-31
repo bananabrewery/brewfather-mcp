@@ -7,6 +7,7 @@
 - Added Streamable HTTP at `/mcp` on the same port as SSE. Existing `/sse` and stdio configurations still work. [Deletion confirmations](docs/architecture.md#sdk-and-session-lifetime) are isolated by MCP session or preview cookie.
 - Python distributions now include the HTTP runner as `brewfather-mcp-http`. The existing source and stdio commands still work.
 - Streamable HTTP calls reuse the outbound connection pool across ASGI tasks. The server filters sensitive SDK transport logs.
+- Rate limiting preserves exact `Retry-After` delays, including the five-second GET retry boundary.
 - Updates and confirmed deletions of the same record now run in sequence within one process. Edits to different recipes can run concurrently.
 - The deletion registry cancels pending rechecks on eviction and gives users five minutes after the preview read to confirm. Pending snapshots use fixed-size digests.
 - Docker builds now support owner-only source files in local checkouts.

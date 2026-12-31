@@ -5,6 +5,7 @@ import subprocess
 import sys
 from email.utils import formatdate
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import jsonschema
@@ -136,7 +137,10 @@ async def test_no_retry_patch(respx_mock):
 
 
 @pytest.mark.asyncio
-async def test_long_cooldown_shared_by_endpoints(respx_mock):
+async def test_long_cooldown_shared_by_endpoints(respx_mock, monkeypatch):
+    # (8.02 + 120) - 8.02 rounds to slightly more than 120.
+    clock = SimpleNamespace(monotonic=lambda: 8.02)
+    monkeypatch.setattr("brewfather_mcp.transport.time", clock)
     client = BrewfatherClient()
     respx_mock.get(f"{BASE_URL}/recipes").respond(429, headers={"Retry-After": "120"})
     with pytest.raises(RateLimitError, match="120 seconds"):
@@ -144,6 +148,24 @@ async def test_long_cooldown_shared_by_endpoints(respx_mock):
     with pytest.raises(RateLimitError):
         await client.get_batches_list()
     assert len(respx_mock.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_at_five_second_boundary(respx_mock, monkeypatch):
+    clock = SimpleNamespace(now=3.05, monotonic=lambda: clock.now)
+
+    async def sleep(seconds):
+        assert seconds == 5
+        clock.now += seconds
+
+    monkeypatch.setattr("brewfather_mcp.transport.time", clock)
+    monkeypatch.setattr("brewfather_mcp.transport.asyncio", SimpleNamespace(sleep=sleep))
+    route = respx_mock.get(f"{BASE_URL}/recipes").mock(side_effect=[
+        httpx.Response(429, headers={"Retry-After": "5"}),
+        httpx.Response(200, json=[]),
+    ])
+    await BrewfatherClient().get_recipes_list()
+    assert route.call_count == 2
 
 
 @pytest.mark.asyncio

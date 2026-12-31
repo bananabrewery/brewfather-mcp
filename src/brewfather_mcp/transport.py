@@ -174,8 +174,13 @@ class BrewfatherTransport:
                 # Another in-flight request may already have set a longer
                 # cooldown. Report and honor the same deadline on every path.
                 now = time.monotonic()
-                self._blocked_until = max(self._blocked_until, now + delay)
-                delay = self._blocked_until - now
+                # Preserve the supplied delay when it wins. Subtracting now
+                # again can turn a five-second retry into 5.000000000000001.
+                deadline = now + delay
+                if self._blocked_until > deadline:
+                    delay = self._blocked_until - now
+                else:
+                    self._blocked_until = deadline
                 if not can_retry or delay > self.MAX_RETRY_WAIT:
                     raise RateLimitError(delay)
                 can_retry = False
