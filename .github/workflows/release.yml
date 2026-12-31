@@ -100,7 +100,20 @@ jobs:
               --metadata-file metadata.json .
             digest=$(jq -er '."containerimage.digest"' metadata.json)
           fi
-          docker pull "$IMAGE@$digest"
+          # GHCR can return "manifest unknown" for a newly pushed digest.
+          # Retry the same immutable image instead of rebuilding it.
+          pulled=false
+          for delay in 0 3 6 12 24 48 60; do
+            sleep "$delay"
+            if docker pull "$IMAGE@$digest"; then
+              pulled=true
+              break
+            fi
+          done
+          if [[ "$pulled" != true ]]; then
+            echo "::error::Failed to pull $IMAGE@$digest after waiting for GHCR"
+            exit 1
+          fi
           test "$(docker image inspect "$IMAGE@$digest" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$SHA"
           docker run --rm --network none -i "$IMAGE@$digest" python - < scripts/smoke_sse.py
           echo "$ARCH=$digest" >> "$GITHUB_OUTPUT"
@@ -144,9 +157,18 @@ jobs:
           tags=(--tag "$IMAGE:$version")
           for alias in $aliases; do tags+=(--tag "$IMAGE:$alias"); done
           docker buildx imagetools create "${tags[@]}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
-          docker buildx imagetools inspect --raw "$IMAGE:$version" | jq -e \
-            --arg amd "$AMD64" --arg arm "$ARM64" \
-            '([.manifests[].digest] | sort) == ([$amd, $arm] | sort)'
+          # The index can take time to propagate too. Publish the release
+          # files only after verifying both tested digests in the registry.
+          for delay in 0 3 6 12 24 48 60; do
+            sleep "$delay"
+            if docker buildx imagetools inspect --raw "$IMAGE:$version" > index.json &&
+              jq -e --arg amd "$AMD64" --arg arm "$ARM64" \
+                '([.manifests[].digest] | sort) == ([$amd, $arm] | sort)' index.json; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not verify the published image index for $IMAGE:$version"
+          exit 1
       - name: Publish packages, Compose, environment template and checksums
         env:
           GH_TOKEN: ${{ github.token }}
