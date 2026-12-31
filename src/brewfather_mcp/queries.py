@@ -1,7 +1,7 @@
 """Brewfather v2 query parameters and strict batch write schema."""
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal, TypedDict
@@ -101,6 +101,11 @@ class ListQueryParams:
     def as_query_param_str(self) -> str:
         return urlencode({
             key: str(value).lower() if isinstance(value, bool) else value
-            for key, value in asdict(self).items()
-            if key != "inventory_zero" and value is not None
+            for key in _QUERY_FIELDS
+            if (value := getattr(self, key)) is not None
         })
+
+
+# Query values are scalars after validation. Avoid recursively copying every
+# parameter for both the cache lookup and each page sent to Brewfather.
+_QUERY_FIELDS = tuple(f.name for f in fields(ListQueryParams) if f.name != "inventory_zero")

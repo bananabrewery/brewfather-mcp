@@ -44,7 +44,7 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 
 You need a Brewfather account with API access and an MCP client. Choose one of the following setups and run the remaining commands in the directory you create.
 
-**Deploying on a NAS?** Follow the [Synology and Bearer authentication guide](docs/synology.md). The 1.2.0 image lacks these settings. Build this branch or import a matching 1.2.1 image.
+**Deploying on a NAS or another server?** The [network setup guide](docs/synology.md) covers Synology Container Manager, private networks, HTTPS reverse proxies and Bearer authentication. Use the matching 1.3.0 image and Compose file.
 
 **Docker Compose with the prebuilt image** requires Docker with Compose v2. From **Assets** in the [latest release](https://github.com/bananabrewery/brewfather-mcp/releases/latest), download these two files into the same empty directory.
 
@@ -68,7 +68,7 @@ git clone https://github.com/bananabrewery/brewfather-mcp.git
 cd brewfather-mcp
 ```
 
-**Upgrading to 1.2.0?** Keep your `.env`, stdio command and SSE address. Follow the [upgrade and rollback guide](CHANGELOG.md#upgrade-to-120). To use Streamable HTTP, select it in your client and change the URL suffix from `/sse` to `/mcp` on the same port.
+**Upgrading to 1.3.0?** Stdio and default loopback clients can keep their settings. Replace the old Compose file when updating the image. Non-loopback HTTP deployments now require a separate bearer token. See the [upgrade and rollback guide](CHANGELOG.md#upgrade-to-130).
 
 **Switching from the original server?** Keep the two checkouts separate. Point your client at this checkout or its HTTP address and disable the old entry to avoid duplicate tool names. You can reuse the same API environment variable names. Start with `readonly`, reconnect and [check the connection](#check-the-connection).
 
@@ -141,7 +141,7 @@ uv run --locked python src/http_runner.py --host 127.0.0.1 --port 8000
 
 Leave this terminal open. Choose **Streamable HTTP** at `http://127.0.0.1:8000/mcp` or **SSE** at `http://127.0.0.1:8000/sse`. [Check the connection](#check-the-connection) from another terminal.
 
-If you installed the [1.2.0 wheel](https://github.com/bananabrewery/brewfather-mcp/releases/tag/v1.2.0), set the Brewfather environment variables and run `brewfather-mcp-http` for the same HTTP service. The `brewfather-mcp` command still uses stdio.
+If you installed the [1.3.0 wheel](https://github.com/bananabrewery/brewfather-mcp/releases/tag/v1.3.0), set the Brewfather environment variables and run `brewfather-mcp-http` for the same HTTP service. The `brewfather-mcp` command still uses stdio.
 
 Disconnect the client and press **Ctrl+C** to stop. The runner listens on loopback by default and gives open connections five seconds to finish on shutdown. Restart the server after changing the code or `.env`.
 
@@ -155,7 +155,7 @@ docker compose up -d
 docker compose ps
 ```
 
-The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. The tag `ghcr.io/bananabrewery/brewfather-mcp:1.2.0` pins this release. Tags `1.2`, `1` and `latest` follow newer stable releases in their respective series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
+The [GHCR image](https://github.com/bananabrewery/brewfather-mcp/pkgs/container/brewfather-mcp) supports Linux on AMD64 and ARM64. The tag `ghcr.io/bananabrewery/brewfather-mcp:1.3.0` pins this release. Tags `1.3`, `1` and `latest` follow newer stable releases in their respective series. To upgrade a pinned installation, download the new Compose file, keep your `.env`, then repeat the commands above.
 
 **Building from a clone** uses the repository's `docker-compose.yaml` and `Dockerfile`. Use these commands for local development.
 

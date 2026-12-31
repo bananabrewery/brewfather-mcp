@@ -209,7 +209,10 @@ class BrewfatherClient:
         # Only store complete, validated results. Avoid mixing pages from
         # different cache lifetimes. inventory_zero is absent from the API URL.
         params = replace(params)
-        key = f"{schema}:{endpoint}?{params.as_query_param_str()}&local_zero={params.inventory_zero}"
+        key = (
+            f"{schema}:{endpoint}?{params.as_query_param_str()}"
+            f"&local_zero={params.inventory_zero}&all_pages={all_pages}"
+        )
         if _debug_enabled():
             return parse(await self._list_bytes(endpoint, params, all_pages))
         return await self.transport.cache.read(key, lambda: self._list_bytes(endpoint, params, all_pages), parse)

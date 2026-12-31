@@ -64,7 +64,7 @@ async def test_ttl_is_absolute_and_results_are_private(client, monkeypatch, resp
 async def test_lru_byte_and_count_limits():
     cache = ReadCache(30)
     cache.MAX_ENTRIES = 2
-    cache.MAX_BYTES = 5
+    cache.MAX_BYTES = 10  # Each key and the matching response count toward the limit.
     fetch = AsyncMock()
 
     async def read(key):
@@ -77,6 +77,27 @@ async def test_lru_byte_and_count_limits():
     for key in ["12345", "12345", "123456", "123456", "12345", "b"]:
         assert await read(key) == key
     assert fetch.await_count == 8
+
+
+async def test_long_keys_count_toward_cache_budget():
+    cache = ReadCache(30)
+    cache.MAX_BYTES = 10
+    fetch = AsyncMock(return_value=b"[]")
+    for key in ["a", "123456789", "123456789", "a"]:
+        assert await cache.read(key, fetch, json.loads) == []
+    assert fetch.await_count == 3
+
+
+async def test_limited_list_cannot_satisfy_an_exhaustive_scan(client, respx_mock):
+    rows = [{"_id": "a"}, {"_id": "b"}]
+    route = respx_mock.get(f"{BASE_URL}/recipes").mock(
+        side_effect=[httpx.Response(200, json=rows[:1]), httpx.Response(200, json=rows)]
+    )
+    params = ListQueryParams(limit=1)
+    assert await client.get_list_records("recipes", params) == rows[:1]
+    assert await client._read_list("recipes", params, json.loads, "raw", all_pages=True) == rows
+    assert await client.get_list_records("recipes", params) == rows[:1]
+    assert route.call_count == 2
 
 
 async def test_key_separates_local_filters_and_projections(client, respx_mock):

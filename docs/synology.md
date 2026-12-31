@@ -2,19 +2,21 @@
 
 [Quick start](../README.md#quick-start) · [Permissions](../README.md#mcp-permissions) · [Connection checks](#check-the-connection)
 
-Use the Compose file and image from the same version. **1.2.0 does not implement these settings.** Until 1.2.1 is published, build this checkout or import an image built from it. Keep the existing Brewfather credentials and back up your NAS project’s `.env` before changing anything.
+These settings work on Synology and other Docker or Python hosts. Download the [1.3.0 Compose file](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.3.0/docker-compose.yaml) and [environment template](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.3.0/env.example). The Compose file uses `ghcr.io/bananabrewery/brewfather-mcp:1.3.0`. Keep your existing Brewfather credentials and back up the project’s YAML and `.env` before changing anything. Version 1.2.0 does not implement these authentication settings.
 
 ## Prepare the project
 
 1. Choose a directory on the NAS for the [Container Manager project](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project). For a source build, put this checkout there. For an offline installation, import the Linux image that matches your NAS CPU and use the matching standalone Compose file. Keep the image tag in that file.
-2. Keep the existing `.env` next to the Compose file. For a new installation, copy [the template](../.env.example) to `.env`, add your Brewfather User ID and API key, and start with `BREWFATHER_MCP_MODE=readonly`.
+2. Keep the existing `.env` next to the Compose file. For a new installation, copy `env.example` (or [`.env.example`](../.env.example) in a checkout) to `.env`, add your Brewfather User ID and API key, and start with `BREWFATHER_MCP_MODE=readonly`.
 3. Generate an independent token locally with `openssl rand -hex 32`. Save the output in a password manager and set `BREWFATHER_MCP_BEARER_TOKEN` to that value in `.env`. Store the raw token without a `Bearer ` prefix. Restrict access to this file and avoid putting it in screenshots or logs.
 4. Choose one of the network configurations below. Replace example addresses with your own. Set each variable only once. Compose and the application must use the same `.env` file.
-5. Update the existing project’s YAML and recreate the container. For a new project, select **Project → Create**, choose the directory and supply the Compose YAML. The command-line equivalent is `docker compose up -d --force-recreate` for an imported image or `docker compose up -d --build` for a checkout. Only one project can use the container name and port at a time.
+5. Update the existing project’s YAML and recreate the container. For a new project, select **Project → Create**, choose the directory and supply the Compose YAML. From the command line, run `docker compose pull` for the published image, then `docker compose up -d --force-recreate`. Skip the pull for an offline import. For a checkout, use `docker compose up -d --build`. Only one project can use the container name and port at a time.
 
 ## Recommended setup with HTTPS
 
 Keep the backend on loopback. Configure a reverse proxy on the same NAS with a valid certificate for your hostname. Forward HTTPS requests for `https://brew.example.com` to `http://127.0.0.1:8765`. Preserve the original Host and Authorization headers, HTTP methods, session headers, cookies and paths. Forward `/mcp`, `/sse` and `/messages/`, including the query string. Allow streaming without buffering or a short idle timeout.
+
+Have the proxy overwrite `X-Forwarded-Proto` with `https`. If Docker presents the proxy as a non-loopback peer, set [`FORWARDED_ALLOW_IPS`](https://uvicorn.dev/settings/#http) in `.env` to that trusted proxy address as seen by the container. Avoid `*`. This lets the server recognize HTTPS for redirects and mark [preview cookies as Secure](https://www.rfc-editor.org/rfc/rfc6265#section-4.1.2.5).
 
 ```dotenv
 BREWFATHER_MCP_BIND_IP=127.0.0.1
@@ -65,7 +67,7 @@ printf 'Authorization: Bearer %s\n' "$MCP_TOKEN" | curl -sS -H @- \
 unset MCP_TOKEN
 ```
 
-Expect `serverInfo` with version `1.2.1`. You can also ask your client to run `list_inventory_categories` without contacting Brewfather.
+Expect `serverInfo` with version `1.3.0`. You can also ask your client to run `list_inventory_categories` without contacting Brewfather.
 
 | Symptom | Check |
 | --- | --- |

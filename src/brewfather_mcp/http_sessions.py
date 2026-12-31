@@ -65,6 +65,7 @@ class HTTPDeletionSessions:
                 key[1],
                 max_age=CONFIRMATION_SECONDS,
                 path="/mcp",
+                secure=request.url.scheme == "https",
                 httponly=True,
                 samesite="strict",
             )

@@ -22,9 +22,9 @@ URL = "http://127.0.0.1:8765/mcp"
 
 
 @asynccontextmanager
-async def connect(app, mode="auto"):
+async def connect(app, mode="auto", url=URL):
     async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http:
-        async with Client(streamable_http_client(URL, http_client=http), mode=mode) as session:
+        async with Client(streamable_http_client(url, http_client=http), mode=mode) as session:
             yield session, http
 
 
@@ -60,6 +60,20 @@ async def preview(session):
     assert not result.is_error, result.content
     token = json.loads(result.content[0].text)["confirmation_token"]
     return {"recipe_id": "r", "confirm": True, "confirmation_token": token}
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+async def test_preview_cookie_transport_security(full_app, scheme):
+    async with (
+        asyncio.timeout(10),
+        full_app.router.lifespan_context(full_app),
+        connect(full_app, url=URL.replace("http:", scheme + ":")) as (session, http),
+    ):
+        args = await preview(session)
+        cookie, = http.cookies.jar
+        assert cookie.secure == (scheme == "https")
+        assert cookie.path == "/mcp" and cookie.has_nonstandard_attr("HttpOnly")
+        assert not (await session.call_tool("delete_recipe", args)).is_error
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])

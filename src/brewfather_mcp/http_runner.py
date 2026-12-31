@@ -8,13 +8,17 @@ import uvicorn
 from dotenv import load_dotenv
 from starlette.applications import Starlette
 
-from brewfather_mcp.http_security import BearerAuth, HTTPSettings
+from brewfather_mcp.http_security import BearerAuth, HTTPSettings, ValidateHTTPHeaders
 
 
 def _private_transport_log(record: logging.LogRecord) -> bool:
     # SDK warnings can include session IDs. Parsing exceptions can contain
     # rejected message bodies, even when Uvicorn access logging is off.
-    if "session" in record.getMessage().lower():
+    if record.name == "mcp.server.transport_security" and record.args:
+        # A misconfigured client can put credentials in the rejected header.
+        record.msg = "Invalid HTTP request header (details omitted)"
+        record.args = ()
+    elif "session" in record.getMessage().lower():
         record.msg = "MCP session event (details omitted)"
         record.args = ()
     record.exc_info = record.exc_text = None
@@ -25,7 +29,7 @@ def create_app(settings: HTTPSettings | None = None) -> Starlette:
     from brewfather_mcp.http_sessions import HTTPDeletionSessions
     from brewfather_mcp.server import brewfather_client, mcp
 
-    for module in ("sse", "streamable_http", "streamable_http_manager"):
+    for module in ("sse", "streamable_http", "streamable_http_manager", "transport_security"):
         logger = logging.getLogger(f"mcp.server.{module}")
         logger.setLevel(logging.WARNING)
         logger.addFilter(_private_transport_log)
@@ -37,6 +41,9 @@ def create_app(settings: HTTPSettings | None = None) -> Starlette:
     app.routes.extend(mcp.sse_app(transport_security=settings.security).routes)
     if brewfather_client.transport.mode.allows("DELETE"):
         app.add_middleware(HTTPDeletionSessions, client=brewfather_client)
+    # Starlette runs the last middleware added first. Authenticate before
+    # returning policy errors, including for automatic slash redirects.
+    app.add_middleware(ValidateHTTPHeaders, security=settings.security)
     if settings.token:
         app.add_middleware(BearerAuth, settings=settings)
     return app

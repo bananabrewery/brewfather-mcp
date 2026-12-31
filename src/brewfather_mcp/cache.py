@@ -21,7 +21,7 @@ class ReadCache:
     def __init__(self, ttl: int, local_errors: tuple[type[Exception], ...] = ()):
         self.ttl = ttl
         self._local_errors = local_errors
-        self._entries: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+        self._entries: OrderedDict[str, tuple[float, bytes, int]] = OrderedDict()
         self._size = 0
         self._pending: dict[str, _Flight] = {}
 
@@ -33,19 +33,21 @@ class ReadCache:
         self._pending.clear()
 
     def _remove(self, key: str) -> None:
-        _, data = self._entries.pop(key)
-        self._size -= len(data)
+        _, _, size = self._entries.pop(key)
+        self._size -= size
 
     def _store(self, key: str, data: bytes) -> None:
-        if not self.ttl or len(data) > self.MAX_BYTES:
+        # A long projection or cursor can dwarf an empty JSON response.
+        size = len(key.encode()) + len(data)
+        if not self.ttl or size > self.MAX_BYTES:
             return
         while (
             len(self._entries) >= self.MAX_ENTRIES
-            or self._size + len(data) > self.MAX_BYTES
+            or self._size + size > self.MAX_BYTES
         ):
             self._remove(next(iter(self._entries)))
-        self._entries[key] = (time.monotonic() + self.ttl, data)
-        self._size += len(data)
+        self._entries[key] = (time.monotonic() + self.ttl, data, size)
+        self._size += size
 
     async def read[T](
         self,
@@ -56,7 +58,7 @@ class ReadCache:
         # Store immutable JSON only. Each caller gets its own dicts/models.
         while True:
             if key in self._entries:
-                expires, data = self._entries[key]
+                expires, data, _ = self._entries[key]
                 if time.monotonic() < expires:
                     self._entries.move_to_end(key)
                     return parse(data)

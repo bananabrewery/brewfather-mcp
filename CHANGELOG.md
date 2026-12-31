@@ -1,10 +1,23 @@
 # Changelog
 
-## 1.2.1 (unreleased)
+## 1.3.0 (2026-12-31)
+
+### Authenticated HTTP deployments
 
 - Added [Synology NAS and reverse proxy support](docs/synology.md) with configurable HTTP bindings, allowed hosts and exact origins. Compose continues to publish on loopback by default.
 - Added shared Bearer authentication for Streamable HTTP, SSE and the SSE message endpoint. Non-local configurations require a separate token. Existing local clients and stdio work unchanged with default settings.
+- The server checks Host and Origin before redirects and body processing. Rejected SSE connections receive an HTTP error without an application traceback. Logs omit rejected header values. Explicit secondary loopback bindings work with their own address.
+- HTTPS deletion previews set a secure cookie. The confirmation still requires the single-use token.
+- The read cache accounts for key sizes and keeps limited results separate from exhaustive scans. List requests avoid deep copies when encoding query parameters.
 - Release packaging now checks the token placeholder. Docker verification exercises both HTTP transports with authentication.
+
+#### Upgrade to 1.3.0
+
+Back up the existing Compose file and `.env`. Use the [1.3.0 Compose file](https://github.com/bananabrewery/brewfather-mcp/releases/download/v1.3.0/docker-compose.yaml) with the matching image. Keep the Brewfather credentials and permission mode. Run `docker compose pull` followed by `docker compose up -d --force-recreate`. For a source checkout, switch to `v1.3.0` and run `uv sync --locked` or `docker compose up -d --build`.
+
+**Network deployments require configuration before starting.** Follow the [network setup guide](docs/synology.md) for a dedicated token, allowed hosts and origins. This also applies to standalone wildcard listeners such as `--host 0.0.0.0` and to containers launched without the new Compose file. A configured token applies to every HTTP client, including local clients. Stdio ignores HTTP settings.
+
+Reconnect clients, [check the connection](README.md#check-the-connection) and start any pending deletion previews again. To roll back, restore the previous Compose file and environment with the port restricted to loopback. Version 1.2.0 does not enforce bearer authentication.
 
 ## 1.2.0 (2026-12-31)
 

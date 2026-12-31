@@ -10,7 +10,7 @@ from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from brewfather_mcp import http_runner
-from brewfather_mcp.http_security import BearerAuth, HTTPSettings
+from brewfather_mcp.http_security import BearerAuth, HTTPSettings, ValidateHTTPHeaders
 
 NAS = "192.0.2.10"
 URL = f"http://{NAS}:8765"
@@ -69,6 +69,14 @@ def test_native_bind_and_override(monkeypatch):
     assert "[2001:db8::1]:*" in HTTPSettings.from_env("2001:db8::1").security.allowed_hosts
 
 
+def test_secondary_loopback_binding_is_reachable_without_a_token():
+    settings = HTTPSettings.from_env("127.0.0.2")
+    assert not settings.token
+    assert "127.0.0.2:*" in settings.security.allowed_hosts
+    assert "http://127.0.0.2:*" in settings.security.allowed_origins
+    assert "127.0.0.3:*" not in settings.security.allowed_hosts
+
+
 @pytest.mark.parametrize(
     "setting,value",
     [
@@ -79,6 +87,7 @@ def test_native_bind_and_override(monkeypatch):
         ("ALLOWED_HOSTS", "https://nas"),
         ("ALLOWED_HOSTS", "host, ,nas"),
         ("ALLOWED_HOSTS", "[bad]:80"),
+        ("ALLOWED_HOSTS", "[192.0.2.1]:8765"),
         ("ALLOWED_ORIGINS", "http://*"),
         ("ALLOWED_ORIGINS", "https://host/path"),
         ("ALLOWED_ORIGINS", "http://user:pass@nas"),
@@ -143,20 +152,21 @@ async def test_auth_strips_token_and_passes_lifespan(nas):
         scopes.append(scope)
 
     assert TOKEN not in repr(nas.user_middleware)
-    app = BearerAuth(record, HTTPSettings.from_env())
+    settings = HTTPSettings.from_env()
+    app = BearerAuth(ValidateHTTPHeaders(record, settings.security), settings)
     await app({"type": "lifespan"}, None, None)
     await app(
         {
             "type": "http",
             "headers": [
                 (b"authorization", ("bEaReR " + TOKEN).encode()),
-                (b"host", b"nas"),
+                (b"host", NAS.encode()),
             ],
         },
         None,
         None,
     )
-    assert scopes == [{"type": "lifespan"}, {"type": "http", "headers": [(b"host", b"nas")]}]
+    assert scopes == [{"type": "lifespan"}, {"type": "http", "headers": [(b"host", NAS.encode())]}]
 
 
 @pytest.mark.asyncio
@@ -183,7 +193,7 @@ async def test_auth_does_not_replace_host_and_origin_checks(nas):
     async with (
         nas.router.lifespan_context(nas),
         httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=nas, raise_app_exceptions=False),
+            transport=httpx2.ASGITransport(app=nas),
             base_url=URL,
             headers={"Authorization": f"Bearer {TOKEN}"},
         ) as http,
@@ -193,6 +203,35 @@ async def test_auth_does_not_replace_host_and_origin_checks(nas):
             assert (await http.get("/sse", headers=headers)).status_code == code
             assert (await http.post("/messages/", json={}, headers=headers)).status_code == code
             assert (await http.post("/mcp", json={}, headers=headers)).status_code == code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/mcp/", "/messages", "/sse/"])
+async def test_validate_before_redirect(nas, path, caplog):
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=nas), base_url=URL) as http:
+        rejected = {"Host": "private-host.invalid"}
+        assert (await http.get(path, headers=rejected)).status_code == 401
+        http.headers["Authorization"] = f"Bearer {TOKEN}"
+        response = await http.get(path, headers=rejected)
+        assert response.status_code == 421 and "location" not in response.headers
+        invalid = await http.get(path, headers={"Origin": "https://private-origin.invalid"})
+        assert invalid.status_code == 403 and "location" not in invalid.headers
+        assert "private-host" not in caplog.text and "private-origin" not in caplog.text
+        assert (await http.get(path)).status_code == 307
+
+
+@pytest.mark.asyncio
+async def test_bad_origin_rejected_before_body_and_session_creation(nas):
+    async def unread_body():
+        pytest.fail("The body must not be read before checking the origin")
+        yield b""
+
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=nas), base_url=URL) as http:
+        http.headers["Authorization"] = f"Bearer {TOKEN}"
+        for path in ("/mcp", "/messages/"):
+            result = await http.post(path, headers={"Origin": "null"}, content=unread_body())
+            assert result.status_code == 403
+            assert "mcp-session-id" not in result.headers
 
 
 @pytest.mark.asyncio
