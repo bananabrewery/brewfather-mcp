@@ -2,7 +2,7 @@
 
 **Plan your next brew, price the ingredients and learn from your last batch.** Connect your AI assistant to Brewfather through the Model Context Protocol (MCP). The server does the calculations using your saved recipes, inventory and measurements.
 
-[Quick start](#quick-start) · [Docker](#docker-compose) · [Synology NAS](docs/synology.md) · [Desktop setup](#stdio-with-a-desktop-client) · [Examples](docs/examples.md) · [All tools](docs/tools.md) · [Full comparison](CHANGELOG.md#what-this-edition-adds) · [Verification](CONTRIBUTING.md#verification)
+[Quick start](#quick-start) · [Docker](#docker-compose) · [NAS and servers](docs/network-deployment.md) · [Desktop setup](#stdio-with-a-desktop-client) · [Examples](docs/examples.md) · [All tools](docs/tools.md) · [Full comparison](CHANGELOG.md#what-this-edition-adds) · [Verification](CONTRIBUTING.md#verification)
 
 > **“I want to brew my IPA and pale ale this weekend. What do I need to buy?”**
 >
@@ -44,7 +44,7 @@ Banana Brewery independently maintains this [fork of Brewfather’s MCP server](
 
 You need a Brewfather account with API access and an MCP client. Choose one of the following setups and run the remaining commands in the directory you create.
 
-**Deploying on a NAS or another server?** The [network setup guide](docs/synology.md) covers Synology Container Manager, private networks, HTTPS reverse proxies and Bearer authentication. Use the matching 1.3.0 image and Compose file.
+**Deploying on a NAS or server?** Follow the [network deployment guide](docs/network-deployment.md) to run Brewfather MCP with Docker Compose or Python, configure Bearer authentication and connect through an HTTPS reverse proxy or a private network.
 
 **Docker Compose with the prebuilt image** requires Docker with Compose v2. From **Assets** in the [latest release](https://github.com/bananabrewery/brewfather-mcp/releases/latest), download these two files into the same empty directory.
 
@@ -99,7 +99,7 @@ Complete these steps once for local HTTP, Docker Compose or stdio.
 
 This example starts with read access. The supplied `.env.example` and the server default to `readwrite`, so **change the mode to `readonly`** if you only want analysis. Keep `.env` private. Local Python processes load it at startup. Compose passes its values into the container at creation time. The image does not contain your credentials.
 
-> **HTTP defaults to localhost.** Set `BREWFATHER_MCP_BEARER_TOKEN` to require authentication on every HTTP request. Non-loopback bindings, hosts or origins require a token. Use [HTTPS and the NAS setup guide](docs/synology.md) for network access. All clients share the configured Brewfather account.
+> **HTTP defaults to localhost.** Set `BREWFATHER_MCP_BEARER_TOKEN` to require authentication on every HTTP request. Non-loopback bindings, hosts or origins require a token. For network access, follow the [HTTPS setup instructions](docs/network-deployment.md#recommended-setup-with-https). All clients share the configured Brewfather account.
 
 ### MCP permissions
 
@@ -164,7 +164,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback by default. The process listens on all interfaces inside the container. For a LAN address or reverse proxy, configure [the binding, token and allowed headers](docs/synology.md). The container runs in the background with the `unless-stopped` restart policy.
+Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://127.0.0.1:8765/sse`. Compose publishes the port on loopback by default. The process listens on all interfaces inside the container. For a LAN address or reverse proxy, configure [the binding, token and allowed headers](docs/network-deployment.md). The container runs in the background with the `unless-stopped` restart policy.
 
 | Task | Command |
 | --- | --- |
@@ -177,7 +177,7 @@ Choose **Streamable HTTP** at `http://127.0.0.1:8765/mcp` or **SSE** at `http://
 
 ### Check the connection
 
-With a token configured, follow the [authenticated connection check](docs/synology.md#check-the-connection). The examples below use the default local configuration.
+With a token configured, follow the [authenticated connection check](docs/network-deployment.md#check-the-connection). The examples below use the default local configuration.
 
 For **Streamable HTTP**, send an initialization request in a second terminal. Use port `8765` for Docker.
 
@@ -262,7 +262,7 @@ Restart the desktop client after saving. Other stdio clients can use the same ex
 | Port already in use | Change the local `--port` or the host port in Compose, e.g. `127.0.0.1:8766:8765`. Run `docker compose up -d` after editing Compose and update your client URL. |
 | Installation builds `cryptography` from source | Some platforms, including Intel Macs, may need a Rust toolchain, a C compiler and OpenSSL development files. Docker Compose is also supported. |
 | An editable install cannot import `brewfather_mcp` | Python can skip hidden `.pth` files on macOS. Use the source commands above, or `uv run --locked --no-editable brewfather-mcp` from the repository root for stdio. |
-| HTTP rejects the Host or Origin | Use the default loopback URL or check the [allowed hosts and origins](docs/synology.md#client-configuration). |
+| HTTP rejects the Host or Origin | Use the default loopback URL or check the [allowed hosts and origins](docs/network-deployment.md#client-configuration). |
 | Desktop client cannot start the process | Check both absolute paths and confirm the directory ends in `/src`. |
 
 ## Disclaimer
