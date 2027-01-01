@@ -6,6 +6,7 @@
 [![Docker AMD64 and ARM64](https://img.shields.io/badge/Docker-AMD64%20%7C%20ARM64-C1B75E?labelColor=1B202D)](docs/deployment.md)
 [![Coverage requirement 100 percent](https://img.shields.io/badge/coverage%20gate-100%25-C1B75E?labelColor=1B202D)](CONTRIBUTING.md#verification)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-C1B75E?labelColor=1B202D)](LICENSE)
+[![Vibe coded with AI](https://img.shields.io/badge/Vibe%20coded-with%20AI-C1B75E?labelColor=1B202D)](#how-we-built-this-edition)
 
 # Brewfather MCP · Banana Brewery edition
 
@@ -127,6 +128,12 @@ CI enforces 100% statement and branch coverage under `src/`. [Run the checks](CO
 
 [Diagnose connection and data issues](docs/troubleshooting.md) or go directly to [HTTP authentication](docs/network-deployment.md#check-the-connection).
 
+## How we built this edition
+
+At Banana Brewery, we **vibe coded** our additions to Brewfather MCP. We drew on our brewing experience and worked with AI to design tools, write and review code, build tests and document the results.
+
+Take the [three-batch shopping list](docs/examples.md#buy-for-three-brews-in-one-trip). When two IPAs and a pale ale share one bag of Citra, an [automated test](tests/test_analysis.py) checks that the shopping list counts that bag only once. [See how we verify changes](CONTRIBUTING.md#verification).
+
 ## Disclaimer
 
 You are responsible for the permissions you grant, the actions you authorize and the backups you keep. Software bugs, API failures and mistakes by AI assistants can cause incorrect calculations, unintended inventory adjustments, or permanent changes to recipes and batches.
@@ -140,3 +147,8 @@ This edition and its modifications are distributed under the [Apache License 2.0
 Banana Brewery modified [brewfather/brewfather-mcp](https://github.com/brewfather/brewfather-mcp), a fork of [mindsocket/brewfather-mcp](https://github.com/mindsocket/brewfather-mcp), which in turn forked [renanvieira/brewfather-mcp](https://github.com/renanvieira/brewfather-mcp). We thank all upstream contributors. This is an independently maintained community edition. No upstream endorsement is implied.
 
 See [NOTICE](NOTICE) for attribution and the [changelog](CHANGELOG.md#what-this-edition-adds) for the changes in this fork.
+
+---
+
+**🍌 Crafted by Banana Brewery.**<br>
+Vibe coded with AI. Fueled by craft beer.
