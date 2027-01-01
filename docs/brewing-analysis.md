@@ -22,6 +22,8 @@ flowchart TD
     Named -->|No| Missing["Missing"]
     Selected --> Units["Check quantity, units and balance"]
     Unique --> Units
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Units focus
 ```
 
 <details>

@@ -1,27 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="246" viewBox="0 0 880 246" role="img" aria-labelledby="title desc">
 <title id="title">Inventory  /  API requests</title>
 <desc id="desc">40 items · one summary, Original 44 calls. 40 items · one summary, Brewfather MCP 4 calls. 400 items · seven summaries, Cache off 56 calls. 400 items · seven summaries, 30 s cache 8 calls.</desc>
-<rect x="0" y="0" width="880" height="246" rx="16" fill="#0f172a"/>
-<g font-family="Arial, Helvetica, sans-serif">
-<text x="30" y="43" text-anchor="start" font-size="26" font-weight="bold" fill="#f8fafc">Inventory  /  API requests</text>
-<rect x="440" y="68" width="1" height="150" rx="5" fill="#34475f"/>
-<text x="30" y="88" text-anchor="start" font-size="21" font-weight="bold" fill="#f5b942">40 items · one summary</text>
-<text x="30" y="125" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">Original</text>
-<text x="410" y="125" text-anchor="end" font-size="20" font-weight="bold" fill="#f8fafc">44 calls</text>
-<rect x="30" y="136" width="380" height="15" rx="5" fill="#34475f"/>
-<rect x="30" y="136" width="380" height="15" rx="5" fill="#8da6c2"/>
-<text x="30" y="190" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">Brewfather MCP</text>
-<text x="410" y="190" text-anchor="end" font-size="20" font-weight="bold" fill="#f8fafc">4 calls</text>
-<rect x="30" y="201" width="380" height="15" rx="5" fill="#34475f"/>
-<rect x="30" y="201" width="34.5455" height="15" rx="5" fill="#65e4ab"/>
-<text x="470" y="88" text-anchor="start" font-size="21" font-weight="bold" fill="#f5b942">400 items · seven summaries</text>
-<text x="470" y="125" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">Cache off</text>
-<text x="850" y="125" text-anchor="end" font-size="20" font-weight="bold" fill="#f8fafc">56 calls</text>
-<rect x="470" y="136" width="380" height="15" rx="5" fill="#34475f"/>
-<rect x="470" y="136" width="380" height="15" rx="5" fill="#8da6c2"/>
-<text x="470" y="190" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">30 s cache</text>
-<text x="850" y="190" text-anchor="end" font-size="20" font-weight="bold" fill="#f8fafc">8 calls</text>
-<rect x="470" y="201" width="380" height="15" rx="5" fill="#34475f"/>
-<rect x="470" y="201" width="54.2857" height="15" rx="5" fill="#65e4ab"/>
+<rect x="0" y="0" width="880" height="246" rx="16" fill="#1B202D"/>
+<g font-family="Poppins, Arial, Helvetica, sans-serif">
+<rect x="32" y="32" width="32" height="5" rx="2.5" fill="#B5303B"/>
+<text x="78" y="44" text-anchor="start" font-size="26" font-weight="600" fill="#FFFFFF">Inventory  /  API requests</text>
+<rect x="440" y="68" width="1" height="150" rx="5" fill="#393E49"/>
+<text x="30" y="88" text-anchor="start" font-size="21" font-weight="600" fill="#C1B75E">40 items · one summary</text>
+<text x="30" y="125" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">Original</text>
+<text x="410" y="125" text-anchor="end" font-size="20" font-weight="600" fill="#FFFFFF">44 calls</text>
+<rect x="30" y="136" width="380" height="15" rx="5" fill="#393E49"/>
+<rect x="30" y="136" width="380" height="15" rx="5" fill="#CED0D5"/>
+<text x="30" y="190" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">Brewfather MCP</text>
+<text x="410" y="190" text-anchor="end" font-size="20" font-weight="600" fill="#FFFFFF">4 calls</text>
+<rect x="30" y="201" width="380" height="15" rx="5" fill="#393E49"/>
+<rect x="30" y="201" width="34.5455" height="15" rx="5" fill="#C1B75E"/>
+<text x="470" y="88" text-anchor="start" font-size="21" font-weight="600" fill="#C1B75E">400 items · seven summaries</text>
+<text x="470" y="125" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">Cache off</text>
+<text x="850" y="125" text-anchor="end" font-size="20" font-weight="600" fill="#FFFFFF">56 calls</text>
+<rect x="470" y="136" width="380" height="15" rx="5" fill="#393E49"/>
+<rect x="470" y="136" width="380" height="15" rx="5" fill="#CED0D5"/>
+<text x="470" y="190" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">30 s cache</text>
+<text x="850" y="190" text-anchor="end" font-size="20" font-weight="600" fill="#FFFFFF">8 calls</text>
+<rect x="470" y="201" width="380" height="15" rx="5" fill="#393E49"/>
+<rect x="470" y="201" width="54.2857" height="15" rx="5" fill="#C1B75E"/>
 </g>
 </svg>

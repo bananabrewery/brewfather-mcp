@@ -31,6 +31,8 @@ flowchart TD
         Proxy -->|"HTTP · 127.0.0.1:8765"| MCP["Brewfather MCP"]
     end
     MCP -->|"HTTPS · Brewfather API credentials"| API["Brewfather API"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class MCP focus
 ```
 
 The reverse proxy terminates TLS. Only the proxy needs to reach the backend port. [How authentication works](security.md#keep-the-credentials-separate)

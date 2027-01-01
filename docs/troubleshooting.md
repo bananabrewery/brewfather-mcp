@@ -12,6 +12,8 @@ flowchart TD
     Read --> OK{"Successful response?"}
     OK -->|No| API["Check Brewfather credentials, scopes and quota"]
     OK -->|Yes| Ready["Connection verified"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Ready focus
 ```
 
 A successful read can return an empty list. Start a fresh session if the tool catalog looks outdated. [Test the transport](clients.md#check-the-connection) or [check the authenticated endpoint](network-deployment.md#check-the-connection).

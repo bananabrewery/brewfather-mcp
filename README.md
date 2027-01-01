@@ -1,11 +1,11 @@
-![Brewfather MCP · Banana Brewery edition — Your AI-powered brewing assistant](docs/assets/branding/brewfather.svg)
+![Brewfather MCP · Banana Brewery edition](docs/assets/branding/brewfather.svg)
 
-[![Latest release](https://img.shields.io/github/v/release/bananabrewery/brewfather-mcp?color=f5b942&labelColor=0f172a)](https://github.com/bananabrewery/brewfather-mcp/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/bananabrewery/brewfather-mcp?color=C1B75E&labelColor=1B202D)](https://github.com/bananabrewery/brewfather-mcp/releases/latest)
 [![CI](https://github.com/bananabrewery/brewfather-mcp/actions/workflows/python-app.yml/badge.svg?branch=main)](https://github.com/bananabrewery/brewfather-mcp/actions/workflows/python-app.yml)
-[![Python 3.13 or newer](https://img.shields.io/badge/Python-3.13%2B-3776ab?labelColor=0f172a)](pyproject.toml)
-[![Docker AMD64 and ARM64](https://img.shields.io/badge/Docker-AMD64%20%7C%20ARM64-1679af?labelColor=0f172a)](docs/deployment.md)
-[![Coverage requirement 100 percent](https://img.shields.io/badge/coverage%20gate-100%25-16834a?labelColor=0f172a)](CONTRIBUTING.md#verification)
-[![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-52637a?labelColor=0f172a)](LICENSE)
+[![Python 3.13 or newer](https://img.shields.io/badge/Python-3.13%2B-C1B75E?labelColor=1B202D)](pyproject.toml)
+[![Docker AMD64 and ARM64](https://img.shields.io/badge/Docker-AMD64%20%7C%20ARM64-C1B75E?labelColor=1B202D)](docs/deployment.md)
+[![Coverage requirement 100 percent](https://img.shields.io/badge/coverage%20gate-100%25-C1B75E?labelColor=1B202D)](CONTRIBUTING.md#verification)
+[![License Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-C1B75E?labelColor=1B202D)](LICENSE)
 
 # Brewfather MCP · Banana Brewery edition
 

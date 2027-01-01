@@ -10,6 +10,8 @@ flowchart LR
     Port --> Server["Brewfather MCP"]
     Config["Private .env"] -.->|Settings| Server
     Server -->|HTTPS| API["Brewfather API"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Server focus
 ```
 
 ## Use the published image

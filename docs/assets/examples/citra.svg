@@ -1,19 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="231" viewBox="0 0 880 231" role="img" aria-labelledby="title desc">
 <title id="title">Citra for three batches</title>
 <desc id="desc">Use 80 g once and buy 90 g.</desc>
-<rect x="0" y="0" width="880" height="231" rx="16" fill="#0f172a"/>
-<g font-family="Arial, Helvetica, sans-serif">
-<text x="34" y="46" text-anchor="start" font-size="26" font-weight="bold" fill="#f8fafc">Citra  /  Three batches</text>
-<text x="846" y="46" text-anchor="end" font-size="23" font-weight="bold" fill="#f5b942">170 g required</text>
-<rect x="34" y="75" width="308" height="55" rx="5" fill="#b9d1ec"/>
-<text x="189" y="110" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">IPA · 65 g</text>
-<rect x="344" y="75" width="308" height="55" rx="5" fill="#b9d1ec"/>
-<text x="500" y="110" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">IPA · 65 g</text>
-<rect x="655" y="75" width="189" height="55" rx="5" fill="#e5edf8"/>
-<text x="750" y="110" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">Pale ale · 40 g</text>
-<rect x="34" y="145" width="380" height="55" rx="5" fill="#65e4ab"/>
-<text x="225" y="180" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">In stock · 80 g</text>
-<rect x="416" y="145" width="428" height="55" rx="5" fill="#f5b942"/>
-<text x="631" y="180" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">Buy · 90 g</text>
+<rect x="0" y="0" width="880" height="231" rx="16" fill="#1B202D"/>
+<g font-family="Poppins, Arial, Helvetica, sans-serif">
+<rect x="32" y="32" width="32" height="5" rx="2.5" fill="#B5303B"/>
+<text x="78" y="44" text-anchor="start" font-size="26" font-weight="600" fill="#FFFFFF">Citra  /  Three batches</text>
+<text x="846" y="46" text-anchor="end" font-size="23" font-weight="600" fill="#C1B75E">170 g required</text>
+<rect x="34" y="75" width="308" height="55" rx="5" fill="#CED0D5"/>
+<text x="189" y="110" text-anchor="middle" font-size="20" font-weight="600" fill="#1B202D">IPA · 65 g</text>
+<rect x="344" y="75" width="308" height="55" rx="5" fill="#CED0D5"/>
+<text x="500" y="110" text-anchor="middle" font-size="20" font-weight="600" fill="#1B202D">IPA · 65 g</text>
+<rect x="655" y="75" width="189" height="55" rx="5" fill="#FFFFFF"/>
+<text x="750" y="110" text-anchor="middle" font-size="20" font-weight="600" fill="#1B202D">Pale ale · 40 g</text>
+<rect x="34" y="145" width="380" height="55" rx="5" fill="#C1B75E"/>
+<text x="225" y="180" text-anchor="middle" font-size="20" font-weight="600" fill="#1B202D">In stock · 80 g</text>
+<rect x="416" y="145" width="428" height="55" rx="5" fill="#B5303B"/>
+<text x="631" y="180" text-anchor="middle" font-size="20" font-weight="600" fill="#FFFFFF">Buy · 90 g</text>
 </g>
 </svg>

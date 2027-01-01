@@ -1,28 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="342" viewBox="0 0 880 342" role="img" aria-labelledby="title desc">
 <title id="title">Gravity over 48 hours</title>
 <desc id="desc">1.013 followed by four readings of 1.012, twelve hours apart.</desc>
-<rect x="0" y="0" width="880" height="342" rx="16" fill="#0f172a"/>
-<g font-family="Arial, Helvetica, sans-serif">
-<text x="34" y="46" text-anchor="start" font-size="26" font-weight="bold" fill="#f8fafc">House IPA  /  Sensor A</text>
-<text x="846" y="46" text-anchor="end" font-size="20" font-weight="bold" fill="#65e4ab">48 hours  ·  5 samples</text>
-<text x="34" y="87" text-anchor="start" font-size="18" font-weight="normal" fill="#bdcde0">Specific gravity</text>
-<text x="34" y="123" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">1.013</text>
-<rect x="108" y="116" width="700" height="1" rx="5" fill="#34475f"/>
-<text x="34" y="182" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">1.012</text>
-<rect x="108" y="175" width="700" height="1" rx="5" fill="#34475f"/>
-<text x="34" y="241" text-anchor="start" font-size="19" font-weight="normal" fill="#bdcde0">1.011</text>
-<rect x="108" y="234" width="700" height="1" rx="5" fill="#34475f"/>
-<polyline points="110,116 284,175 458,175 632,175 806,175" stroke="#f5b942" stroke-width="4" fill="none"/>
-<circle cx="110" cy="116" r="7" stroke="#f5b942" stroke-width="4" fill="#0f172a"/>
-<text x="110" y="268" text-anchor="middle" font-size="19" font-weight="normal" fill="#bdcde0">−48 h</text>
-<circle cx="284" cy="175" r="7" stroke="#f5b942" stroke-width="4" fill="#0f172a"/>
-<text x="284" y="268" text-anchor="middle" font-size="19" font-weight="normal" fill="#bdcde0">−36 h</text>
-<circle cx="458" cy="175" r="7" stroke="#f5b942" stroke-width="4" fill="#0f172a"/>
-<text x="458" y="268" text-anchor="middle" font-size="19" font-weight="normal" fill="#bdcde0">−24 h</text>
-<circle cx="632" cy="175" r="7" stroke="#f5b942" stroke-width="4" fill="#0f172a"/>
-<text x="632" y="268" text-anchor="middle" font-size="19" font-weight="normal" fill="#bdcde0">−12 h</text>
-<circle cx="806" cy="175" r="7" stroke="#f5b942" stroke-width="4" fill="#0f172a"/>
-<text x="806" y="268" text-anchor="middle" font-size="19" font-weight="normal" fill="#bdcde0">Now</text>
-<text x="34" y="314" text-anchor="start" font-size="20" font-weight="normal" fill="#65e4ab">Range 0.001 SG   /   Longest gap 12 h   /   Within tolerance</text>
+<rect x="0" y="0" width="880" height="342" rx="16" fill="#1B202D"/>
+<g font-family="Poppins, Arial, Helvetica, sans-serif">
+<rect x="32" y="32" width="32" height="5" rx="2.5" fill="#B5303B"/>
+<text x="78" y="44" text-anchor="start" font-size="26" font-weight="600" fill="#FFFFFF">House IPA  /  Sensor A</text>
+<text x="846" y="46" text-anchor="end" font-size="20" font-weight="600" fill="#C1B75E">48 hours  ·  5 samples</text>
+<text x="34" y="87" text-anchor="start" font-size="18" font-weight="400" fill="#CED0D5">Specific gravity</text>
+<text x="34" y="123" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">1.013</text>
+<rect x="108" y="116" width="700" height="1" rx="5" fill="#393E49"/>
+<text x="34" y="182" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">1.012</text>
+<rect x="108" y="175" width="700" height="1" rx="5" fill="#393E49"/>
+<text x="34" y="241" text-anchor="start" font-size="19" font-weight="400" fill="#CED0D5">1.011</text>
+<rect x="108" y="234" width="700" height="1" rx="5" fill="#393E49"/>
+<polyline points="110,116 284,175 458,175 632,175 806,175" stroke="#C1B75E" stroke-width="4" fill="none"/>
+<circle cx="110" cy="116" r="7" stroke="#C1B75E" stroke-width="4" fill="#1B202D"/>
+<text x="110" y="268" text-anchor="middle" font-size="19" font-weight="400" fill="#CED0D5">−48 h</text>
+<circle cx="284" cy="175" r="7" stroke="#C1B75E" stroke-width="4" fill="#1B202D"/>
+<text x="284" y="268" text-anchor="middle" font-size="19" font-weight="400" fill="#CED0D5">−36 h</text>
+<circle cx="458" cy="175" r="7" stroke="#C1B75E" stroke-width="4" fill="#1B202D"/>
+<text x="458" y="268" text-anchor="middle" font-size="19" font-weight="400" fill="#CED0D5">−24 h</text>
+<circle cx="632" cy="175" r="7" stroke="#C1B75E" stroke-width="4" fill="#1B202D"/>
+<text x="632" y="268" text-anchor="middle" font-size="19" font-weight="400" fill="#CED0D5">−12 h</text>
+<circle cx="806" cy="175" r="7" stroke="#C1B75E" stroke-width="4" fill="#1B202D"/>
+<text x="806" y="268" text-anchor="middle" font-size="19" font-weight="400" fill="#CED0D5">Now</text>
+<text x="34" y="314" text-anchor="start" font-size="20" font-weight="400" fill="#C1B75E">Range 0.001 SG   /   Longest gap 12 h   /   Within tolerance</text>
 </g>
 </svg>

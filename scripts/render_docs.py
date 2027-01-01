@@ -8,15 +8,16 @@ from html import escape
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "docs" / "assets"
-GOLD = "#f5b942"
-MINT = "#65e4ab"
-WHITE = "#f8fafc"
-MUTED = "#bdcde0"
-GRID = "#34475f"
+NAVY = "#1B202D"
+GOLD = "#C1B75E"
+RED = "#B5303B"
+WHITE = "#FFFFFF"
+MUTED = "#CED0D5"
+GRID = "#393E49"
 
 
 def label(x, y, value, size=20, color=WHITE, *, bold=False, anchor="start"):
-    weight = "bold" if bold else "normal"
+    weight = "600" if bold else "400"
     return (
         f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-size="{size}" '
         f'font-weight="{weight}" fill="{color}">{escape(str(value))}</text>'
@@ -36,8 +37,8 @@ def chart(height, title, description, body):
         f'height="{height}" viewBox="0 0 880 {height}" role="img" aria-labelledby="title desc">',
         f'<title id="title">{escape(title)}</title>',
         f'<desc id="desc">{escape(description)}</desc>',
-        bar(0, 0, 880, height, "#0f172a", 16),
-        '<g font-family="Arial, Helvetica, sans-serif">',
+        bar(0, 0, 880, height, NAVY, 16),
+        '<g font-family="Poppins, Arial, Helvetica, sans-serif">',
         *body,
         '</g>',
         '</svg>',
@@ -45,9 +46,13 @@ def chart(height, title, description, body):
     return "\n".join(lines) + "\n"
 
 
+def chart_heading(title):
+    return [bar(32, 32, 32, 5, RED, 2.5), label(78, 44, title, 26, bold=True)]
+
+
 def comparison(title, left, right):
     """Two comparisons with independent zero-based scales and explicit units."""
-    body = [label(30, 43, title, 26, bold=True), bar(440, 68, 1, 150, GRID)]
+    body = [*chart_heading(title), bar(440, 68, 1, 150, GRID)]
     desc = []
     for x, (heading, first, second, unit) in zip((30, 470), (left, right), strict=True):
         body.append(label(x, 88, heading, 21, GOLD, bold=True))
@@ -58,7 +63,7 @@ def comparison(title, left, right):
                 label(x + 380, y, f"{value} {unit}", 20, bold=True, anchor="end"),
                 bar(x, y + 11, 380, 15, GRID),
                 bar(x, y + 11, 380 * value / max(first[1], second[1]), 15,
-                    MINT if y == 190 else "#8da6c2"),
+                    GOLD if y == 190 else MUTED),
             ])
     return chart(246, title, " ".join(desc), body)
 
@@ -68,27 +73,27 @@ def shopping():
     needed = 2 * ipa + pale
     buy = needed - stock
     body = [
-        label(34, 46, "Citra  /  Three batches", 26, bold=True),
+        *chart_heading("Citra  /  Three batches"),
         label(846, 46, f"{needed} g required", 23, GOLD, bold=True, anchor="end"),
     ]
     for y, parts in [
-        (75, [("IPA", ipa, "#b9d1ec"), ("IPA", ipa, "#b9d1ec"), ("Pale ale", pale, "#e5edf8")]),
-        (145, [("In stock", stock, MINT), ("Buy", buy, GOLD)]),
+        (75, [("IPA", ipa, MUTED), ("IPA", ipa, MUTED), ("Pale ale", pale, WHITE)]),
+        (145, [("In stock", stock, GOLD), ("Buy", buy, RED)]),
     ]:
         x = 34
         for name, amount, color in parts:
             width = 812 * amount / needed
             body.append(bar(round(x), y, round(width) - 2, 55, color))
             body.append(label(round(x + width / 2), y + 35, f"{name} · {amount} g",
-                              20, "#0f172a", bold=True, anchor="middle"))
+                              20, WHITE if color == RED else NAVY, bold=True, anchor="middle"))
             x += width
     return chart(231, "Citra for three batches", f"Use {stock} g once and buy {buy} g.", body)
 
 
 def gravity():
     body = [
-        label(34, 46, "House IPA  /  Sensor A", 26, bold=True),
-        label(846, 46, "48 hours  ·  5 samples", 20, MINT, bold=True, anchor="end"),
+        *chart_heading("House IPA  /  Sensor A"),
+        label(846, 46, "48 hours  ·  5 samples", 20, GOLD, bold=True, anchor="end"),
         label(34, 87, "Specific gravity", 18, MUTED),
     ]
     for i, sg in enumerate(("1.013", "1.012", "1.011")):
@@ -100,10 +105,10 @@ def gravity():
     body.append(f'<polyline points="{path}" stroke="{GOLD}" stroke-width="4" fill="none"/>')
     for (x, y), hour in zip(points, ("−48 h", "−36 h", "−24 h", "−12 h", "Now"), strict=True):
         body.extend([
-            f'<circle cx="{x}" cy="{y}" r="7" stroke="{GOLD}" stroke-width="4" fill="#0f172a"/>',
+            f'<circle cx="{x}" cy="{y}" r="7" stroke="{GOLD}" stroke-width="4" fill="{NAVY}"/>',
             label(x, 268, hour, 19, MUTED, anchor="middle"),
         ])
-    body.append(label(34, 314, "Range 0.001 SG   /   Longest gap 12 h   /   Within tolerance", 20, MINT))
+    body.append(label(34, 314, "Range 0.001 SG   /   Longest gap 12 h   /   Within tolerance", 20, GOLD))
     return chart(342, "Gravity over 48 hours",
                  "1.013 followed by four readings of 1.012, twelve hours apart.", body)
 

@@ -12,6 +12,8 @@ flowchart TD
     MCP --> Local["Local prompts and calculations"]
     MCP --> Reads["API client and read cache"]
     Reads -->|HTTPS| API["Brewfather API"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class MCP focus
 ```
 
 ## What happens during a tool call
@@ -105,6 +107,10 @@ flowchart TD
     Busy -->|No| Fetch["Fetch and validate all pages"]
     Fetch -->|Successful and cache enabled| Store["Store within cache limits"]
     Event["Write attempt or 401 / 403"] --> Clear["Invalidate cached reads"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Hit focus
+    classDef caution fill:#B5303B,color:#FFFFFF,stroke:#B5303B
+    class Clear caution
 ```
 
 - `BrewfatherClient` separates ordinary reads from live sensors and pre-write snapshots. List keys distinguish resource, response model, pagination, sorting, field projection and local zero-stock filtering. Results are published only after the entire scan and validation succeed. Detail records with a conflicting ID are rejected.

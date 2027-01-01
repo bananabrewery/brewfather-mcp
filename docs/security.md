@@ -41,6 +41,10 @@ flowchart TD
     Headers -->|Valid| Tools["Check tool permissions and arguments"]
     Local["Local stdio process"] --> Tools
     Tools -->|If API access is needed| API["Brewfather checks API credentials and scopes"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Tools focus
+    classDef caution fill:#B5303B,color:#FFFFFF,stroke:#B5303B
+    class Reject,Block caution
 ```
 
 - **Client → MCP.** All HTTP clients share one bearer token when configured. The server strips it before tool dispatch. Set a separate token for any non-loopback binding, host or origin. [Configure HTTPS and rotate the token](network-deployment.md#client-configuration).
@@ -71,6 +75,10 @@ flowchart TD
     Fresh --> Match{"Still matches preview?"}
     Match -->|No| Stop
     Match -->|Yes| Delete["Send DELETE once"]
+    classDef focus fill:#1B202D,color:#C1B75E,stroke:#C1B75E,stroke-width:2px
+    class Approval focus
+    classDef caution fill:#B5303B,color:#FFFFFF,stroke:#B5303B
+    class Delete caution
 ```
 
 The server can check session continuity. The client must obtain the user's approval. Keep the original MCP session or [preview cookie](architecture.md#sdk-and-session-lifetime). A new preview replaces the previous one. The final read and DELETE are separate requests, so avoid concurrent edits.
