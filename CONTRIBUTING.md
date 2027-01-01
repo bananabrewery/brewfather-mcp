@@ -33,7 +33,7 @@ Add a regression test for each fix. Exercise valid and rejected inputs, missing 
 - Use fictional brewing records, hostnames and IDs. Label illustrative assistant replies and distinguish them from actual tool results. Never include captured credentials or private records.
 - In the [catalog](docs/tools.md), keep one table row per tool or prompt with its name and JSON arguments in the first two columns, each in backticks. The test suite checks those examples against the server.
 - Use Mermaid for flows. Keep a text explanation and give each chart descriptive alt text. Edit [the chart source](scripts/render_docs.py), run `uv run --locked python scripts/render_docs.py` and commit the updated SVGs together.
-- Use Banana Brewery navy (`#1B202D`), gold (`#C1B75E`) and red (`#B5303B`) for illustrations. Reserve red for accents and actions. The [banner](docs/assets/branding/brewfather.svg) uses the official peel and outlined Poppins lettering. Charts use Poppins with system fallbacks.
+- Use Banana Brewery navy (`#1B202D`), gold (`#C1B75E`) and red (`#B5303B`) for illustrations. Reserve red for accents and actions. The [banner](docs/assets/branding/brewfather.svg) keeps the peel and lowercase Banana Brewery lettering together in their original proportions. The project title and subtitle use outlined Poppins. Charts use Poppins with system fallbacks.
 - Preview Markdown in light and dark themes. Check narrow screens, expand the examples and follow the links before submitting changes.
 
 ## Checking for secrets

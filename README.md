@@ -1,4 +1,4 @@
-![Brewfather MCP · Banana Brewery edition](docs/assets/branding/brewfather.svg)
+![Brewfather MCP · Banana Brewery edition — Your AI-powered brewing assistant](docs/assets/branding/brewfather.svg)
 
 [![Latest release](https://img.shields.io/github/v/release/bananabrewery/brewfather-mcp?color=C1B75E&labelColor=1B202D)](https://github.com/bananabrewery/brewfather-mcp/releases/latest)
 [![CI](https://github.com/bananabrewery/brewfather-mcp/actions/workflows/python-app.yml/badge.svg?branch=main)](https://github.com/bananabrewery/brewfather-mcp/actions/workflows/python-app.yml)
