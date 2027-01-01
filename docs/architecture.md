@@ -1,6 +1,18 @@
 # Architecture and operational limits
 
-[Setup](../README.md#quick-start) · [API coverage](#api-coverage) · [Permissions](#permissions-and-privacy) · [HTTP limits](#http-limits) · [Write safeguards](#write-safeguards)
+[← Documentation](README.md) · [Setup](../README.md#quick-start) · [API coverage](#api-coverage) · [Permissions](#permissions-and-privacy) · [HTTP limits](#http-limits) · [Write safeguards](#write-safeguards)
+
+The server runs on your computer, NAS or server. Your client chooses which tools to call. The API key stays with the server.
+
+```mermaid
+flowchart TD
+    Client["MCP client"] -->|stdio| MCP["Brewfather MCP"]
+    Client -->|"Streamable HTTP · /mcp or SSE · /sse"| Policy["Bearer, Host and Origin checks"]
+    Policy --> MCP
+    MCP --> Local["Local prompts and calculations"]
+    MCP --> Reads["API client and read cache"]
+    Reads -->|HTTPS| API["Brewfather API"]
+```
 
 ## What happens during a tool call
 
@@ -10,6 +22,31 @@
 4. Pydantic models validate responses. Planning, recipe analysis, fermentation and history run locally. Thirteen read tools return structured data alongside JSON text. The [reference](tools.md) covers the text and JSON alternatives.
 
 [Prompts](tools.md#brewing-assistant-prompts) render locally. The MCP client decides which tools to invoke and what context to send to its model provider. A prompt alone makes no Brewfather requests. Treat ingredient names and notes as data, and review the client's privacy settings before sharing brewery records.
+
+<details>
+<summary>Follow a shopping list from question to answer</summary>
+
+```mermaid
+sequenceDiagram
+    actor Brewer
+    participant Client as MCP client
+    participant Server as Brewfather MCP
+    participant API as Brewfather API
+    Brewer->>Client: What should I buy for three batches?
+    Client->>Server: generate_shopping_list with three recipe IDs
+    Server->>Server: Validate arguments and check cached reads
+    opt Recipe or inventory data needed
+        Server->>API: Fetch required records over HTTPS
+        API-->>Server: Recipes and stock
+    end
+    Server->>Server: Match lots and count shared stock once
+    Server-->>Client: Shortages and items to review
+    Client-->>Brewer: Shopping list
+```
+
+[See the three-batch example](examples.md#buy-for-three-brews-in-one-trip)
+
+</details>
 
 ## SDK and session lifetime
 
@@ -57,6 +94,19 @@ Sensor readings, tracker data, deletion previews and rechecks, and source reads 
 
 ### Cache and concurrency
 
+```mermaid
+flowchart TD
+    Read["Read request"] --> Eligible{"Cache eligible?"}
+    Eligible -->|No| Live["Fetch live data"]
+    Eligible -->|Yes| Hit{"Fresh result?"}
+    Hit -->|Yes| Copy["Return a private copy"]
+    Hit -->|No| Busy{"Identical read in progress?"}
+    Busy -->|Yes| Wait["Wait for its result"]
+    Busy -->|No| Fetch["Fetch and validate all pages"]
+    Fetch -->|Successful and cache enabled| Store["Store within cache limits"]
+    Event["Write attempt or 401 / 403"] --> Clear["Invalidate cached reads"]
+```
+
 - `BrewfatherClient` separates ordinary reads from live sensors and pre-write snapshots. List keys distinguish resource, response model, pagination, sorting, field projection and local zero-stock filtering. Results are published only after the entire scan and validation succeed. Detail records with a conflicting ID are rejected.
 - [`ReadCache`](../src/brewfather_mcp/cache.py) keeps immutable JSON per client, using a monotonic clock and least-recently-used eviction. Each caller parses a private result. The byte limit includes UTF-8 keys and stored payloads. In-flight data and Python object overhead are additional. Expired entries cannot be served and are removed on lookup, eviction or invalidation.
 - Concurrent callers share the first caller's read. A cancelled waiter leaves the owner running. If the owner is cancelled or runs out of its tool budget, a waiter can take over using its own session. Other failures reach waiting callers without being cached.
@@ -71,3 +121,7 @@ Sensor readings, tracker data, deletion previews and rechecks, and source reads 
 - [Deletion](../src/brewfather_mcp/deletions.py) binds one preview to one session, resource and SHA-256 digest of the canonical JSON record. The pending confirmation stores only the digest for comparison, so its size is independent of the recipe or batch contents. A newer preview supersedes the older one. Confirmation consumes the token before the recheck. An expired token or a changed record stops the operation. The check and the DELETE are separate requests, and a DELETE already sent cannot be recalled.
 - A token establishes session continuity. The MCP client must obtain the user's approval. Follow the [confirmation workflow](tools.md#deleting-a-record).
 - Timeouts and unexpected success responses can leave the outcome uncertain. Check the record in Brewfather before repeating any write, especially an append, a creation or a signed stock change.
+
+---
+
+[See performance measurements →](performance.md) · [Permissions](security.md)

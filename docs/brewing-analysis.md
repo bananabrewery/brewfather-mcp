@@ -2,9 +2,30 @@
 
 Use this guide to understand how the server calculates a result. The [tool reference](tools.md) covers arguments and permissions. The [worked examples](examples.md) show how to interpret the results.
 
-[Ingredient matching](#ingredient-matching) · [Recipe analysis](#recipe-analysis) · [Fermentation](#fermentation-analysis) · [History](#brewing-history)
+[← Documentation](README.md) · [Ingredient matching](#ingredient-matching) · [Recipe analysis](#recipe-analysis) · [Fermentation](#fermentation-analysis) · [History](#brewing-history)
 
 ## Ingredient matching
+
+Two hop lots can share a name and differ in harvest year. The server checks identity first, then calculates quantities for the selected lot.
+
+```mermaid
+flowchart TD
+    Item["Recipe addition"] --> ID{"Explicit ID?"}
+    ID -->|Yes| Check{"ID, name and known attributes agree?"}
+    Check -->|Yes| Selected["Match by ID"]
+    Check -->|No| Named{"Same name in category?"}
+    ID -->|No| Candidates{"Compatible name matches?"}
+    Candidates -->|One| Unique["Match by name"]
+    Candidates -->|Several| Review["Ambiguous · review lots"]
+    Candidates -->|None| Named
+    Named -->|Yes| Conflict["Conflict · review identity"]
+    Named -->|No| Missing["Missing"]
+    Selected --> Units["Check quantity, units and balance"]
+    Unique --> Units
+```
+
+<details>
+<summary>Python example · Match 1,200 mg of salt against stock in grams</summary>
 
 `IngredientIndex` works on a supplied inventory snapshot. It accepts raw [Brewfather records](https://docs.brewfather.app/api/types) or typed models. Build it once and reuse it across recipes. Supply all relevant pages and include identifying fields such as `supplier`, `origin`, `year`, `laboratory`, `productId`, `form` and `unit`. An incomplete snapshot limits what the index can identify.
 
@@ -21,7 +42,11 @@ match = index.match(InventoryCategory.MISCS, {"name": "Salt", "unit": "mg", "amo
 print(match.model_dump_json())
 ```
 
-Here the required quantity is 1.2 g and the available stock is 2 g. Decimal quantities serialize as strings. `match_recipe(recipe)` returns one result per addition, retaining repeated additions. The [planning tools](tools.md#planning-and-inventory-reports) aggregate quantities and deduct shared balances once per plan. They leave ambiguous lots for review and never change stock.
+Here the required quantity is 1.2 g and the available stock is 2 g. Decimal quantities serialize as strings.
+
+</details>
+
+`match_recipe(recipe)` returns one result per addition, retaining repeated additions. The [planning tools](tools.md#planning-and-inventory-reports) aggregate quantities and deduct shared balances once per plan. They leave ambiguous lots for review and never change stock.
 
 | Status | Meaning |
 | --- | --- |
@@ -36,6 +61,9 @@ Name comparison normalizes Unicode, case and whitespace. Punctuation and accents
 Fermentables use kg and hops use g. Yeasts and miscellaneous ingredients use their configured units. `convert_amount` supports mg, g, kg, oz and lb by mass, and ml and l by volume. Mass factors follow [NIST conversion tables](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication1020-1.pdf#page=17). Packages, items, drops, billion cells and measures without a specified volume convention compare only to the same unit. The code never assumes density, package size or an imperial versus US convention.
 
 ### Shared stock and shortages
+
+> [!TIP]
+> Two IPAs at 65 g of Citra each plus a pale ale at 40 g need 170 g. With 80 g in stock, buy **90 g**. [Walk through the shopping list](examples.md#buy-for-three-brews-in-one-trip).
 
 For each matched inventory item, multiply every addition by the number of batches and sum the demand across recipes. The server sums compatible masses in grams and volumes in milliliters before converting back to the inventory unit. This avoids rounding errors from repeated conversions.
 
@@ -55,6 +83,8 @@ The five [recipe tools](tools.md#recipe-analysis) read selected fields from the 
 - **Alternatives** use the original addition, its unambiguous inventory match and optional `candidate_names` (up to 50). The optional `substitutes` field may be absent. Lists and names separated by commas, semicolons or newlines are supported. Names are matched exactly after normalization. The original linked record, nonpositive balances, incompatible units and past best-before dates are excluded. Candidates covering the addition rank first, followed by same-name lots and earlier known dates. Use `limit` from 1 to 50, default 10. For boil hops with valid positive alpha percentages, the estimate preserves alpha acid mass by multiplying the original grams by original alpha divided by candidate alpha. Other replacements use equal quantities in compatible units as a starting point for review. These are candidates, with no guarantee of equivalent bitterness, flavor or potency.
 
 ## Fermentation analysis
+
+[Compare two sensors with identical final readings and different gaps →](examples.md#check-a-fermentation-with-missing-readings)
 
 [Analyze a batch](tools.md#fermentation-analysis) using the live [readings](https://docs.brewfather.app/api/types) and a cacheable batch projection. Each call fetches fresh history. Optional time bounds are inclusive. Output timestamps are Unix milliseconds.
 
@@ -84,3 +114,7 @@ The five [recipe tools](tools.md#recipe-analysis) read selected fields from the 
 | `batch_size_l` | `measuredBatchSize` | `recipe.batchSize` |
 
 Measurements and targets accept finite JSON numbers only. The report uses 0.1–1.9 for specific gravity, 0–100 for percentages and nonnegative liters. Invalid fields are treated as missing individually. Recorded zeros in range count. A target never supplies a missing measurement.
+
+---
+
+[Worked examples →](examples.md) · [Tool reference](tools.md)

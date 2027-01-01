@@ -1,5 +1,7 @@
 # Contributing to Brewfather MCP
 
+[Project home](README.md) · [Documentation](docs/README.md) · [Checks](#verification) · [Release process](#publishing-a-stable-version)
+
 Bug reports, fixes, documentation and tests are welcome. Describe how to reproduce the problem, what you expected and what actually happened. Include the operating system, Python version, MCP client, transport and permission mode. Use synthetic data for examples. Remove keys, account identifiers, private notes and raw response captures.
 
 ## Local setup
@@ -24,6 +26,14 @@ Automated tests use dummy credentials and disable `.env` loading. You only need 
 | Permissions, network or caching | [Architecture](docs/architecture.md), [transport tests](tests/test_transport.py), [cache tests](tests/test_cache.py) and [deletion tests](tests/test_deletions.py) |
 
 Add a regression test for each fix. Exercise valid and rejected inputs, missing values and permission failures. For writes, verify the exact HTTP payload and check that invalid calls send no requests. Use mocked HTTP. On MCP SDK upgrades, check the tool manager integration and argument handling before and after SDK conversion.
+
+## Documentation
+
+- Write in English and start with the task the reader wants to complete. Link new guides from the [field guide](docs/README.md). Preserve existing heading links when moving content.
+- Use fictional brewing records, hostnames and IDs. Label illustrative assistant replies and distinguish them from actual tool results. Never include captured credentials or private records.
+- In the [catalog](docs/tools.md), keep one table row per tool or prompt with its name and JSON arguments in the first two columns, each in backticks. The test suite checks those examples against the server.
+- Use Mermaid for flows. Keep a text explanation and give each chart descriptive alt text. Edit [the chart source](scripts/render_docs.py), run `uv run --locked python scripts/render_docs.py` and commit the updated SVGs together. The banner is a standalone SVG.
+- Preview Markdown in light and dark themes. Check narrow screens, expand the examples and follow the links before submitting changes.
 
 ## Checking for secrets
 

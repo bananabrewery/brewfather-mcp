@@ -1,7 +1,9 @@
 """Analysis through MCP, with no external account or write permissions."""
 
 import json
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from mcp.client import Client
@@ -654,3 +656,48 @@ async def test_temperature_jump_at_exact_decimal_boundary(session, respx_mock):
     report = await call(session, "analyze_fermentation", batch_id="b", end_time=2 * HOUR)
     jumps = [a for a in report["streams"][0]["alerts"] if a["reason"] == "temperature_jump"]
     assert jumps == [{"reason": "temperature_jump", "count": 1, "latest_ms": HOUR}]
+
+
+def worked_example(heading):
+    page = Path(__file__).resolve().parents[1] / "docs" / "examples.md"
+    section = page.read_text(encoding="utf-8").split(f"## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    arguments, expected = re.findall(r"```json\n(.*?)\n```", section, re.DOTALL)
+    return json.loads(arguments), json.loads(expected)
+
+
+async def test_documented_shopping_list(session, respx_mock):
+    arguments, expected = worked_example("Buy for three brews in one trip")
+    for key, grams in (("ipa", 65), ("pale", 40)):
+        recipe(respx_mock, key, hops=[{"name": "Citra", "amount": grams}])
+    stock(respx_mock, "hops", [{"_id": "citra", "name": "Citra", "inventory": 80}])
+
+    result = await call(session, "generate_shopping_list", **arguments)
+    item, = result["items"]
+    shown, = expected["items"]
+    assert {key: item[key] for key in shown} == shown
+    assert result["review"] == expected["review"] == []
+    assert result["complete"] is expected["complete"] is True
+
+
+async def test_documented_gravity_window(session, respx_mock):
+    arguments, expected = worked_example("Check a fermentation with missing readings")
+    rows = [
+        reading(hour, 1.013 if hour == 0 else 1.012, device)
+        for hour in (0, 12, 24, 36, 48)
+        for device in ("A", "B")
+        if (hour, device) != (24, "B")
+    ]
+    key = arguments["batch_id"]
+    base = f"{BASE_URL}/batches/{key}"
+    respx_mock.get(base).respond(
+        200, json={"_id": key, "measuredOg": 1.06, "recipe": {"fg": 1.012}}
+    )
+    respx_mock.get(base + "/readings").respond(200, json=rows)
+    result = await call(session, "analyze_fermentation", **arguments, end_time=48 * HOUR)
+    streams = {stream["source"]: stream for stream in result["streams"]}
+    assert set(streams) == {row["source"] for row in expected} == {"A", "B"}
+    for row in expected:
+        stream = streams[row["source"]]
+        assert stream["apparent_attenuation_pct"] == 80
+        shown = row["stability"]
+        assert {k: stream["stability"][k] for k in shown} == shown

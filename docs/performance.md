@@ -1,8 +1,12 @@
 # Performance and API usage
 
-[Request settings](../README.md#optional-cache-and-request-settings) · [Cache behavior](architecture.md#cache-and-concurrency) · [Run the benchmarks](#reproducing-the-measurements)
+[← Documentation](README.md) · [Request settings](../README.md#optional-cache-and-request-settings) · [Cache behavior](architecture.md#cache-and-concurrency) · [Run the benchmarks](#reproducing-the-measurements)
 
 ## Inventory requests
+
+![One 40-item summary dropped from 44 to 4 requests. Seven 400-item summaries used 56 requests without caching and 8 with caching.](assets/charts/requests.svg)
+
+**Two different savings** · Selecting fields cuts requests by 91% for the 40-item example. Reusing the first result cuts requests by 86% across seven 400-item summaries within the cache lifetime. Each percentage uses its own baseline.
 
 For 10 positive balances per category across four categories, the [original summary](https://github.com/brewfather/brewfather-mcp/blob/cc9188a471ba300d29a28917b5885cbad6940a4a/src/brewfather_mcp/inventory.py) uses one list request per category and one detail request per item. That gives 4 + 40 = **44 requests**. This edition includes the required fields in each list request. The [request-count tests](../tests/test_api_v2.py) check these cases with an empty cache and simulated responses.
 
@@ -23,6 +27,12 @@ Run these commands from the repository root with Python 3.13 and uv. The [benchm
 uv sync --locked
 PYTHONPATH=src uv run --locked python scripts/benchmark.py
 ```
+
+### Development measurements
+
+![One 20,000-reading stream. Median time fell from 89.89 to 50.48 ms and peak traced allocations from 9.78 to 4.08 MiB.](assets/charts/sensors.svg)
+
+The chart compares the sensor algorithm before and after the original optimization. The [SDK review](#mcp-2x-review) below uses a later baseline.
 
 CI checks request counts, ingredient identities and calculation results. Timings are informational. The script measures the current checkout. The table records the development baselines and subsequent measurements on macOS with Python 3.13.
 
@@ -58,3 +68,7 @@ Stock checks, shopping lists, inventory-based pricing and substitutions request 
 ## Choosing a cache lifetime
 
 Use a short lifetime if you often edit data in Brewfather while planning. Set `BREWFATHER_MCP_CACHE_TTL_SECONDS=0` to disable reuse across successive calls. Identical concurrent reads still share work. Sensor history and pre-write checks always use fresh requests. The server downloads the entire readings history before applying local filters, so use `get_batch_last_reading` if you only need one reading.
+
+---
+
+[Cache behavior →](architecture.md#cache-and-concurrency) · [All guides](README.md)

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1120 304" width="1120" height="304" role="img" aria-labelledby="title desc">
+  <title id="title">Brewfather MCP · Banana Brewery edition</title>
+  <desc id="desc">An amber beer, a green hop cone and a stainless steel fermenter connected by a golden circuit trace.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".35">
+      <stop stop-color="#0f172a"/><stop offset="1" stop-color="#143449"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#ffe077"/><stop offset=".5" stop-color="#f5b942"/><stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="steel">
+      <stop stop-color="#4f7684"/><stop offset=".15" stop-color="#b5d5d7"/><stop offset=".28" stop-color="#f8fafc"/>
+      <stop offset=".59" stop-color="#91b5bd"/><stop offset=".92" stop-color="#4d768a"/><stop offset="1" stop-color="#96b9bf"/>
+    </linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#9ad5d4" opacity=".19"/>
+    </pattern>
+    <g id="hop" stroke="#092639" stroke-width="3.5" stroke-linejoin="round">
+      <path d="M0 -34Q-4 -46 7 -53" fill="none" stroke="#72db95" stroke-width="7" stroke-linecap="round"/>
+      <path d="M-21 7Q-24 34 0 48Q24 34 21 7Z" fill="#16a34a"/>
+      <path d="M0 -5Q-32 -11 -31 26Q-11 25 0 7Q11 25 31 26Q32 -11 0 -5" fill="#5ed38b"/>
+      <path d="M-20 -9Q-19 16 0 25Q19 16 20 -9" fill="#2db571"/>
+      <path d="M0 -25Q-31 -24 -34 5Q-12 9 0 -10Q12 9 34 5Q31 -24 0 -25" fill="#94e1a1"/>
+      <path d="M-18 -26Q-18 -5 0 2Q18 -5 18 -26" fill="#5ed38b"/>
+      <path d="M0 -35Q-20 -36 -27 -14Q-9 -12 0 -26Q9 -12 27 -14Q20 -36 0 -35Z" fill="#c1eb98"/>
+    </g>
+    <g id="node" fill="#143449" stroke="#f5b942" stroke-width="3"><circle r="6"/></g>
+  </defs>
+  <rect width="1120" height="304" rx="18" fill="url(#sky)"/>
+  <path d="M593 0H1102Q1120 0 1120 18V286Q1120 304 1102 304H593Z" fill="url(#dots)"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <g transform="translate(52 54)" fill="#f5b942">
+      <path d="M1 1Q15 20 34 -3L38 -2Q35 15 18 17Q4 17 0 4Z"/>
+      <path d="M5 -2Q22 6 30 -9L34 -8Q26 10 12 6Z"/>
+    </g>
+    <text x="104" y="67" font-size="17" font-weight="bold" letter-spacing="3.6" fill="#f5b942">BANANA BREWERY</text>
+    <text x="48" y="157" font-size="76" font-weight="bold" letter-spacing="-3" fill="#f8fafc">Brewfather <tspan fill="#f5b942">MCP</tspan></text>
+    <text x="52" y="208" font-size="26" fill="#d0e4ea">Your AI-powered brewing assistant</text>
+    <path d="M53 248H137" stroke="#f5b942" stroke-width="4" stroke-linecap="round"/>
+    <path d="M149 248H168" stroke="#64dd9e" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="869" cy="153" r="130" stroke="#79c5ba" opacity=".32"/>
+    <circle cx="869" cy="153" r="116" stroke="#79c5ba" stroke-width="3" stroke-dasharray="1 9" opacity=".4"/>
+    <g stroke="#f5b942" stroke-width="3">
+      <path d="M658 136H716L751 101H798M666 179H724L765 220H819M798 63H758L730 35H695M907 93H966L1003 56H1064M906 211H1011L1041 181H1071"/>
+      <use xlink:href="#node" x="658" y="136"/><use xlink:href="#node" x="666" y="179"/>
+      <use xlink:href="#node" x="695" y="35"/><use xlink:href="#node" x="1064" y="56"/>
+      <use xlink:href="#node" x="1071" y="181"/>
+    </g>
+    <ellipse cx="872" cy="264" rx="171" ry="12" fill="#091926" opacity=".7"/>
+    <g stroke="#0a2031" stroke-width="5">
+      <path d="M813 151V254M910 151V254M863 218V244H890" stroke="#132b3b" stroke-width="20"/>
+      <path d="M813 151V254M910 151V254M863 218V244H890" stroke="#8ab0be" stroke-width="10"/>
+      <path d="M851 54V28H879V54" fill="url(#steel)"/>
+      <rect x="844" y="23" width="42" height="10" rx="5" fill="#b9dbe1"/>
+      <path d="M788 85Q792 46 862 46Q932 46 936 85V166L874 225H850L788 166Z" fill="url(#steel)"/>
+      <rect x="781" y="77" width="162" height="12" rx="6" fill="#b4d2d7"/>
+      <rect x="781" y="158" width="162" height="12" rx="6" fill="#b4d2d7"/>
+      <circle cx="861" cy="124" r="26" fill="#f8fafc"/>
+      <path d="M845 123A16 16 0 0 1 878 123" stroke="#16a34a" stroke-width="4"/>
+      <path d="M861 128L871 116" stroke-width="4"/>
+      <circle cx="861" cy="128" r="3" fill="#0f172a"/>
+      <path d="M904 106V141" stroke-width="10"/><path d="M904 119V141" stroke="#f5b942"/>
+      <path d="M923 125H1017L1005 254Q1004 264 994 264H946Q936 264 935 254Z" fill="#dbf2ed"/>
+      <path d="M932 148H1008L998 251H942Z" fill="url(#glass)" stroke="none"/>
+      <path d="M946 159L952 236" stroke="#fff1bc" opacity=".8"/>
+      <path d="M922 142Q909 123 929 113Q935 91 958 103Q973 81 991 102Q1013 96 1017 116Q1030 125 1018 143H986Q977 143 977 159A9 9 0 0 1 959 159V149Q959 142 952 142Z" fill="#fff5da"/>
+    </g>
+    <g fill="#fff1b1">
+      <circle cx="987" cy="188" r="4"/><circle cx="972" cy="207" r="3"/><circle cx="991" cy="165" r="3"/>
+      <circle cx="965" cy="182" r="2"/><circle cx="983" cy="227" r="2.5"/><circle cx="967" cy="238" r="3"/>
+    </g>
+    <use xlink:href="#hop" transform="translate(765 205) rotate(-23) scale(1.38)"/>
+    <use xlink:href="#hop" transform="translate(821 231) rotate(24) scale(.91)"/>
+    <path d="M1037 107h18m-9 -9v18M718 86h12m-6 -6v12M1036 244h12m-6 -6v12" stroke="#f8fafc" stroke-width="3.5"/>
+  </g>
+</svg>

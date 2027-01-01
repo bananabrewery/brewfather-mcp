@@ -1,5 +1,7 @@
 # Changelog
 
+[Project home](README.md) · [Documentation](docs/README.md) · [Upgrading to 1.3.0](#upgrade-to-130) · [Upgrading to 1.2.0](#upgrade-to-120) · [Rollback](#upgrade-from-10x-or-roll-back)
+
 ## 1.3.0 (2026-12-31)
 
 ### Authenticated HTTP deployments
